@@ -115,6 +115,7 @@ export interface WorkshopMatch {
 export interface Worker {
   id: string;
   name: string;
+  nameRu?: string;
   role: BilingualText;
   workshopId: string;
   employeeCode: string;

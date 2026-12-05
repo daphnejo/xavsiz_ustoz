@@ -135,7 +135,7 @@ export function NormalizationModule({
       <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 border-b border-slate-800 pb-6">
         <div className="space-y-1.5">
           <p className="text-xs font-mono text-amber-400 tracking-wide">
-            Fuzzy + Alias + Token Similarity Engine
+            {t.kicker}
           </p>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-50">
             {t.title}

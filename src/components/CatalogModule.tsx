@@ -14,7 +14,7 @@ import {
 import { PPE_LABELS, SEVERITY_LABELS, UI_TEXT } from '../data/i18n';
 import { SAMPLE_MANUAL_TEXTS } from '../data/initialData';
 import type { Equipment, Lang, Workshop, WorkshopMatch } from '../types';
-import { extractEquipmentFromText } from '../utils/fuzzyEngine';
+import { extractEquipmentFromText, getDisplayAliases } from '../utils/fuzzyEngine';
 import { EquipmentImage, PpeIcon } from './EquipmentVisual';
 
 interface CatalogModuleProps {
@@ -250,7 +250,7 @@ export function CatalogModule({
                       </span>
                       <span aria-hidden="true" className="text-slate-600">·</span>
                       <span>
-                        {eq.aliases.length} {t.aliasesCount}
+                        {getDisplayAliases(eq.aliases, lang).length} {t.aliasesCount}
                       </span>
                     </div>
                   </div>
@@ -363,7 +363,7 @@ export function CatalogModule({
                 <div className="space-y-1.5">
                   <h3 className="text-xs font-semibold text-slate-400">{t.detail.aliases}</h3>
                   <p className="text-xs font-mono text-slate-300 leading-relaxed">
-                    {selectedEq.aliases.join(' · ')}
+                    {getDisplayAliases(selectedEq.aliases, lang).join(' · ')}
                   </p>
                 </div>
                 <div className="space-y-1.5">
@@ -480,7 +480,7 @@ export function CatalogModule({
                   <button
                     type="button"
                     onClick={() => {
-                      setRawManualText(SAMPLE_MANUAL_TEXTS.hydrocyclone);
+                      setRawManualText(SAMPLE_MANUAL_TEXTS.hydrocyclone[lang]);
                       setExtractedEq(null);
                     }}
                     className="px-2.5 py-1 text-xs text-amber-400 hover:text-amber-300 border border-slate-700 hover:border-amber-500/50 rounded-md transition-colors cursor-pointer"
@@ -490,7 +490,7 @@ export function CatalogModule({
                   <button
                     type="button"
                     onClick={() => {
-                      setRawManualText(SAMPLE_MANUAL_TEXTS.screen);
+                      setRawManualText(SAMPLE_MANUAL_TEXTS.screen[lang]);
                       setExtractedEq(null);
                     }}
                     className="px-2.5 py-1 text-xs text-slate-300 hover:text-slate-100 border border-slate-700 hover:border-slate-500 rounded-md transition-colors cursor-pointer"

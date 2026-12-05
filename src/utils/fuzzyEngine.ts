@@ -15,7 +15,23 @@ const CYRILLIC_MAP: Record<string, string> = {
   с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh',
   щ: 'shch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya',
   ў: 'o', қ: 'q', ғ: 'g', ҳ: 'h',
+  ö: 'o', ğ: 'g', ş: 'sh', ç: 'ch',
 };
+
+const CYRILLIC_RE = /[\u0400-\u04FF]/;
+
+/**
+ * Returns display aliases filtered for the active language.
+ * In Uzbek mode, strictly hides Cyrillic aliases so zero Cyrillic appears outside raw messy inputs,
+ * while the full multilingual array stays indexed inside the similarity engine.
+ */
+export function getDisplayAliases(aliases: string[], lang: Lang): string[] {
+  if (lang === 'uz') {
+    const latinOnly = aliases.filter((a) => !CYRILLIC_RE.test(a));
+    return latinOnly.length > 0 ? latinOnly : aliases.map((a) => normalizeText(a));
+  }
+  return aliases;
+}
 
 export function normalizeText(input: string): string {
   const lower = input.toLowerCase().trim();
@@ -25,7 +41,7 @@ export function normalizeText(input: string): string {
     out += CYRILLIC_MAP[ch] !== undefined ? CYRILLIC_MAP[ch] : ch;
   }
   return out
-    .replace(/['"`’‘]/g, '')
+    .replace(/['"`’‘ʻʼ]/g, '')
     .replace(/[^a-z0-9\s-]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -218,7 +234,7 @@ export function normalizeInventoryRows(
         method: 'candidate',
         status,
         explanation: {
-          uz: "Katalogdagi kanonik turlar bilan yetarli o'xshashlik topilmadi (<72%).",
+          uz: 'Katalogdagi kanonik turlar bilan yetarli öxşaşlik topilmadi (<72%).',
           ru: 'Недостаточное сходство с каноническими типами каталога (<72%).',
         },
       };
@@ -229,6 +245,11 @@ export function normalizeInventoryRows(
     } else {
       status = 'needs_review';
     }
+
+    // Keep Uzbek explanation text strictly Latin-script (transliterate Cyrillic hit labels)
+    const uzHitLabel = CYRILLIC_RE.test(bestAliasHit)
+      ? normalizeText(bestAliasHit)
+      : bestAliasHit;
 
     return {
       id: `norm_${idx + 1}_${Date.now()}`,
@@ -244,16 +265,16 @@ export function normalizeInventoryRows(
       explanation:
         bestMethod === 'alias'
           ? {
-              uz: `Alias lug'ati orqali topildi: «${bestAliasHit}»`,
+              uz: `Sinonim luğati orqali topildi: «${uzHitLabel}»`,
               ru: `Совпадение по словарю синонимов: «${bestAliasHit}»`,
             }
           : bestMethod === 'embedding'
           ? {
-              uz: `Ko'p tilli semantik moslik: «${bestAliasHit}»`,
+              uz: `Köp tilli ma’noviy moslik: «${uzHitLabel}»`,
               ru: `Мультиязычное семантическое сходство: «${bestAliasHit}»`,
             }
           : {
-              uz: `Noaniq yozuv, mutaxassis tasdig'i talab etiladi («${bestAliasHit}»)`,
+              uz: `Noaniq yozuv, mutaxassis tasdiği talab etiladi («${uzHitLabel}»)`,
               ru: `Нечёткая запись, требуется проверка эксперта («${bestAliasHit}»)`,
             },
     };
@@ -321,14 +342,13 @@ export function parseCsvFile(content: string): RawInventoryInput[] {
 }
 
 /**
- * Simulated deterministic LLM JSON extraction pipeline (`extraction/`)
+ * Simulated deterministic LLM JSON extraction pipeline
  * Parses raw technical manual / passport text into a structured canonical Equipment object.
  */
 export function extractEquipmentFromText(rawText: string): Equipment {
   const clean = rawText.trim();
   const lines = clean.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 
-  // Extract name from first line or pattern
   const firstLine = lines[0] || 'Yangi sanoat uskunasi';
   const cleanedTitle = firstLine
     .replace(/^(texnik pasport|pasport|паспорт оборудования|паспорт|equipment)\s*[:—-]\s*/i, '')
@@ -338,9 +358,16 @@ export function extractEquipmentFromText(rawText: string): Equipment {
   const namePrimary = parenMatch ? parenMatch[1].trim() : cleanedTitle.slice(0, 48);
   const nameSecondary = parenMatch ? parenMatch[2].trim() : namePrimary;
 
+  const nameUz = CYRILLIC_RE.test(namePrimary)
+    ? normalizeText(namePrimary).replace(/^\w/, (c) => c.toUpperCase())
+    : namePrimary;
+
   // Detect model code
   const modelMatch = clean.match(/\b([A-ZА-Я]{2,5}[-–]\d{2,4}[A-ZА-Я]?)\b/);
-  const modelCode = modelMatch ? modelMatch[1] : `NG-${Math.floor(100 + Math.random() * 899)}`;
+  const rawModel = modelMatch ? modelMatch[1] : `NG-${Math.floor(100 + Math.random() * 899)}`;
+  const modelCode = CYRILLIC_RE.test(rawModel)
+    ? normalizeText(rawModel).toUpperCase()
+    : rawModel;
 
   // Canonical ID
   const slug = normalizeText(namePrimary)
@@ -351,7 +378,9 @@ export function extractEquipmentFromText(rawText: string): Equipment {
 
   // Power / capacity
   const powerMatch = clean.match(/(\d+(?:[.,]\d+)?\s*(?:kW|кВт|kVt)(?:\s*[·,/]\s*[^\n.]+)?)/i);
-  const powerRating = powerMatch ? powerMatch[1].slice(0, 32) : '55 kW · B07';
+  const powerRating = powerMatch
+    ? powerMatch[1].replace(/кВт/gi, 'kW').replace(/м³\/ч/gi, 'm³/h').replace(/т\/ч/gi, 't/h').slice(0, 32)
+    : '55 kW · B07';
 
   // LOTO code
   const lotoMatch = clean.match(/\b(LOTO-[A-Z]{1,3}-\d{1,3})\b/i);
@@ -367,7 +396,7 @@ export function extractEquipmentFromText(rawText: string): Equipment {
         .split(/[,;]/)
         .map((s) => s.trim())
         .filter(Boolean)
-    : [namePrimary.toLowerCase(), modelCode.toLowerCase()];
+    : [nameUz.toLowerCase(), modelCode.toLowerCase()];
 
   // Standards
   const foundStandards = Array.from(
@@ -375,18 +404,24 @@ export function extractEquipmentFromText(rawText: string): Equipment {
       (clean.match(/\b(?:ISO\s*\d+(?:-\d+)?|GOST\s*[\d.]+|ГОСТ\s*[\d.]+|NGMK\s*TB-\d+)\b/gi) || [
         'ISO 12100',
         'NGMK TB-100',
-      ]).map((s) => s.replace(/\s+/g, ' ').toUpperCase())
+      ]).map((s) => s.replace(/ГОСТ/gi, 'GOST').replace(/\s+/g, ' ').toUpperCase())
     )
   );
 
-  // PPE detection
+  // PPE detection (apostrophe- and 2026-diacritic-agnostic)
   const ppe: PpeType[] = [];
-  const lower = clean.toLowerCase();
+  const lower = clean
+    .toLowerCase()
+    .replace(/['`’‘ʻʼ]/g, '')
+    .replace(/ö/g, 'o')
+    .replace(/ğ/g, 'g')
+    .replace(/ş/g, 'sh')
+    .replace(/ç/g, 'ch');
   if (/kaska|каск|helmet/.test(lower)) ppe.push('helmet');
   if (/respirator|респиратор|ffp/.test(lower)) ppe.push('respirator');
   if (/quloqchin|наушник|shovqin|шум/.test(lower)) ppe.push('earmuffs');
-  if (/ko'zoynak|ko‘zoynak|очки|goggles/.test(lower)) ppe.push('goggles');
-  if (/dielektrik|диэл|qo'lqop|перчат/.test(lower)) ppe.push('dielectric_gloves');
+  if (/kozoynak|очки|goggles/.test(lower)) ppe.push('goggles');
+  if (/dielektrik|диэл|qolqop|перчат/.test(lower)) ppe.push('dielectric_gloves');
   if (/kamar|пояс|привяз|baland/.test(lower)) ppe.push('harness');
   if (/kimyoviy|хим|kostyum/.test(lower)) ppe.push('chemical_suit');
   if (/etik|спецобув|boots/.test(lower)) ppe.push('boots');
@@ -394,35 +429,41 @@ export function extractEquipmentFromText(rawText: string): Equipment {
 
   // Hazards bullet lines
   const hazardLines = lines.filter((l) => /^[-•*]\s+/.test(l)).map((l) => l.replace(/^[-•*]\s+/, ''));
-  const hasCritical = /kritik|критич|o'lim|смерт|bosim|давлен/i.test(clean);
+  const hasCritical = /kritik|критич|olim|смерт|bosim|давлен/i.test(lower);
   const maxSeverity: Severity = hasCritical ? 'critical' : 'high';
 
   const hazards =
     hazardLines.length > 0
-      ? hazardLines.slice(0, 3).map((hl, i) => ({
-          id: `hz_ext_${i}`,
-          name: { uz: hl.replace(/\s*\([^)]*\)\s*$/, ''), ru: hl.replace(/\s*\([^)]*\)\s*$/, '') },
-          severity: (/kritik|критич/i.test(hl) ? 'critical' : 'high') as Severity,
-          description: {
-            uz: `Texnik pasportdan ajratilgan xavf omili (${modelCode}).`,
-            ru: `Опасный фактор, извлечённый из паспорта (${modelCode}).`,
-          },
-          controlMeasure: {
-            uz: `${lotoCode} energiya blokirovkasi va majburiy SHHV nazorati.`,
-            ru: `Блокировка энергии ${lotoCode} и обязательный контроль СИЗ.`,
-          },
-        }))
+      ? hazardLines.slice(0, 3).map((hl, i) => {
+          const baseName = hl.replace(/\s*\([^)]*\)\s*$/, '');
+          const uzHazardName = CYRILLIC_RE.test(baseName)
+            ? normalizeText(baseName).replace(/^\w/, (c) => c.toUpperCase())
+            : baseName;
+          return {
+            id: `hz_ext_${i}`,
+            name: { uz: uzHazardName, ru: baseName },
+            severity: (/kritik|критич/i.test(hl) ? 'critical' : 'high') as Severity,
+            description: {
+              uz: `Texnik pasportdan ajratilgan xavf omili (${modelCode}).`,
+              ru: `Опасный фактор, извлечённый из паспорта (${modelCode}).`,
+            },
+            controlMeasure: {
+              uz: `${lotoCode} energiya blokirovkasi va majburiy ŞHV nazorati.`,
+              ru: `Блокировка энергии ${lotoCode} и обязательный контроль СИЗ.`,
+            },
+          };
+        })
       : [
           {
             id: 'hz_ext_default',
             name: { uz: 'Mexanik va energetik xavf', ru: 'Механическая и энергетическая опасность' },
             severity: maxSeverity,
             description: {
-              uz: `Hujjat tahlili asosida aniqlangan asosiy ekspluatatsiya xavfi.`,
-              ru: `Основной эксплуатационный риск по результатам анализа документа.`,
+              uz: 'Hujjat tahlili asosida aniqlangan asosiy ekspluatatsiya xavfi.',
+              ru: 'Основной эксплуатационный риск по результатам анализа документа.',
             },
             controlMeasure: {
-              uz: `${lotoCode} tartibini qo'llash va smena oldi ko'rik.`,
+              uz: `${lotoCode} tartibini qöllaş va smena oldi körik.`,
               ru: `Применение процедуры ${lotoCode} и предсменный осмотр.`,
             },
           },
@@ -436,11 +477,11 @@ export function extractEquipmentFromText(rawText: string): Equipment {
     modelCode,
     oked: 'B07',
     name: {
-      uz: namePrimary,
+      uz: nameUz,
       ru: nameSecondary,
     },
     shortDesc: {
-      uz: `AI Extractor orqali texnik pasportdan qo'shilgan kanonik uskuna (${modelCode}).`,
+      uz: `AI ajratuvçisi orqali texnik pasportdan qöşilgan kanonik uskuna (${modelCode}).`,
       ru: `Каноническое оборудование, извлечённое AI-экстрактором из паспорта (${modelCode}).`,
     },
     imageUrl: isPumpLike
@@ -452,7 +493,7 @@ export function extractEquipmentFromText(rawText: string): Equipment {
     aliases: parsedAliases,
     processes: [
       {
-        uz: isPumpLike ? 'Klassifikatsiya va pulpa haydash' : 'Saralash va maydalash',
+        uz: isPumpLike ? 'Klassifikatsiya va pulpa haydaş' : 'Saralaş va maydalaş',
         ru: isPumpLike ? 'Классификация и перекачка пульпы' : 'Грохочение и сортировка',
       },
     ],
@@ -467,55 +508,55 @@ export function extractEquipmentFromText(rawText: string): Equipment {
     hazards,
     standards: foundStandards,
     sourceCitation: {
-      uz: `AI extraction/pipeline · Yuklangan texnik pasport (${modelCode})`,
-      ru: `AI extraction/pipeline · Загруженный техпаспорт (${modelCode})`,
+      uz: `AI matn tahlili · Yuklangan texnik pasport (${modelCode})`,
+      ru: `AI-извлечение · Загруженный техпаспорт (${modelCode})`,
     },
     powerRating,
     isCustom: true,
     emergencyCase: {
       id: `case_${id}`,
       title: {
-        uz: `${modelCode}: Avariyaviy to'xtatish va LOTO`,
+        uz: `${modelCode}: Avariyaviy töxtatiş va LOTO`,
         ru: `${modelCode}: Аварийный останов и LOTO`,
       },
       scenario: {
-        uz: `${namePrimary} uskunasida kuchli tebranish va sizib chiqish aniqlandi. Dvigatel ishlab turibdi. 30 soniya ichida birinchi harakatingiz nima?`,
+        uz: `${nameUz} uskunasida kuçli tebraniş va sizib çiqiş aniqlandi. Dvigatel işlab turibdi. 30 soniya içida birinçi harakatingiz nima?`,
         ru: `На оборудовании ${nameSecondary} обнаружена сильная вибрация и утечка. Привод работает. Ваше первое действие в течение 30 секунд?`,
       },
       timeLimitSec: 30,
-      hazardCategory: { uz: 'Energiya izolatsiyasi · LOTO', ru: 'Изоляция энергии · LOTO' },
+      hazardCategory: { uz: 'Energiya izolyatsiyasi · LOTO', ru: 'Изоляция энергии · LOTO' },
       referenceStandard: `${lotoCode} · ISO 12100`,
       options: [
         {
           id: `opt_${id}_1`,
           text: {
-            uz: `Avariyaviy STOP tugmasini bosish, ${lotoCode} qulfini osish va smena ustasiga xabar berish.`,
+            uz: `Avariyaviy STOP tugmasini bosi\u015f, ${lotoCode} qulfini osiş va smena ustasiga xabar beriş.`,
             ru: `Нажать аварийный STOP, установить замок ${lotoCode} и уведомить мастера смены.`,
           },
           isCorrect: true,
           scoreDelta: 8,
           feedback: {
-            uz: `To'g'ri! ${lotoCode} va ISO 12100 talablariga muvofiq xavfsiz izolyatsiya bajarildi.`,
+            uz: `Töğri! ${lotoCode} va ISO 12100 talablariga muvofiq xavfsiz izolyatsiya bajarildi.`,
             ru: `Верно! Безопасная изоляция выполнена по требованиям ${lotoCode} и ISO 12100.`,
           },
         },
         {
           id: `opt_${id}_2`,
           text: {
-            uz: `Uskuna ishlab turganida qo'lda sozlash va boltlarni tortish.`,
-            ru: `Выполнить ручную регулировку и подтяжку болтов на ходу.`,
+            uz: 'Uskuna işlab turganida qölda sozlaş va boltlarni tortiş.',
+            ru: 'Выполнить ручную регулировку и подтяжку болтов на ходу.',
           },
           isCorrect: false,
           scoreDelta: -10,
           feedback: {
-            uz: "XAVFLI! Ishlayotgan uskunaga texnik xizmat ko'rsatish qat'iyan man etiladi.",
+            uz: 'XAVFLI! İşlayotgan uskunaga texnik xizmat körsatiş qat’iyan man etiladi.',
             ru: 'ОПАСНО! Обслуживание работающего оборудования строго запрещено.',
           },
         },
       ],
-      expectedKeywords: ['stop', "to'xtat", 'loto', 'usta', 'останов', 'замок', 'мастер'],
+      expectedKeywords: ['stop', 'töxtat', 'loto', 'usta', 'останов', 'замок', 'мастер'],
       modelAnswer: {
-        uz: `1) Avariyaviy STOP. 2) ${lotoCode} blokirovkasi. 3) Nol energiyani tekshirish va ustaga xabar berish.`,
+        uz: `1) Avariyaviy STOP. 2) ${lotoCode} blokirovkasi. 3) Nol energiyani tekşiriş va ustaga xabar beriş.`,
         ru: `1) Аварийный STOP. 2) Блокировка ${lotoCode}. 3) Проверка нулевой энергии и уведомление мастера.`,
       },
     },
@@ -528,7 +569,8 @@ export function extractEquipmentFromText(rawText: string): Equipment {
 export function evaluateInstructorMessage(
   input: string,
   eq: Equipment,
-  lang: Lang
+  lang: Lang,
+  ppeLabelMap: Record<PpeType, { uz: string; ru: string }>
 ): {
   reply: string;
   verdict?: 'safe' | 'partial' | 'unsafe';
@@ -536,7 +578,13 @@ export function evaluateInstructorMessage(
   citations: string[];
 } {
   const norm = normalizeText(input);
-  const rawLower = input.toLowerCase();
+  const rawLower = input
+    .toLowerCase()
+    .replace(/['`’‘ʻʼ]/g, '')
+    .replace(/ö/g, 'o')
+    .replace(/ğ/g, 'g')
+    .replace(/ş/g, 'sh')
+    .replace(/ç/g, 'ch');
   const citations = [eq.lotoCode, ...eq.standards.slice(0, 2)];
 
   // Check if user is asking a question about LOTO procedure
@@ -547,7 +595,7 @@ export function evaluateInstructorMessage(
     return {
       reply:
         lang === 'uz'
-          ? `${eq.lotoCode} (Lockout/Tagout) 5 bosqichli tartibi: 1) Smena ustasini ogohlantiring. 2) Avariyaviy STOP orqali to'xtating. 3) Asosiy rubilnik/zadvijkani uzing. 4) Shaxsiy qulf va ogohlantiruvchi birkani osing. 5) Qayta yoqib ko'rish (Try-Out) orqali nol energiyani tasdiqlang.`
+          ? `${eq.lotoCode} (qulflaş va ogohlantiriş) 5 bosqiçli tartibi: 1) Smena ustasini ogohlantiring. 2) Avariyaviy STOP orqali töxtating. 3) Asosiy rubilnik yoki zadvijkani uzing. 4) Şaxsiy qulf va ogohlantiruvçi birkani osing. 5) Sinov tarzida yoqib köriş orqali nol energiyani tasdiqlang.`
           : `Порядок ${eq.lotoCode} (Lockout/Tagout) из 5 шагов: 1) Предупредите мастера. 2) Остановите кнопкой STOP. 3) Изолируйте рубильник/задвижку. 4) Установите личный замок и бирку. 5) Проверьте нулевую энергию пробным пуском (Try-Out).`,
       scoreDelta: 0,
       citations: [eq.lotoCode, 'OSHA 1910.147', eq.standards[0] || 'ISO 12100'],
@@ -555,27 +603,27 @@ export function evaluateInstructorMessage(
   }
 
   // Check if user is asking about PPE
-  if (/qaysi|shhv|ppe|сиз|какие|himoya/.test(rawLower) && /\?|kerak|обязат|нужн/.test(rawLower)) {
-    const ppeList = eq.ppe.join(', ').replace(/_/g, ' ');
+  if (/qaysi|shhv|shv|ppe|сиз|какие|himoya/.test(rawLower) && /\?|kerak|обязат|нужн/.test(rawLower)) {
+    const ppeList = eq.ppe.map((p) => ppeLabelMap[p][lang]).join(', ');
     return {
       reply:
         lang === 'uz'
-          ? `${eq.name.uz} uchun majburiy SHHV to'plami: ${ppeList}. Ruxsatnoma: ${eq.permitType.uz}.`
+          ? `${eq.name.uz} uçun majburiy ŞHV töplami: ${ppeList}. Ruxsatnoma: ${eq.permitType.uz}.`
           : `Обязательный комплект СИЗ для ${eq.name.ru}: ${ppeList}. Допуск: ${eq.permitType.ru}.`,
       scoreDelta: 0,
       citations: [eq.standards[0] || 'ISO 12100', eq.sourceCitation[lang].split('·')[0].trim()],
     };
   }
 
-  // Check unsafe keywords
-  const unsafeHit = /(lom|belkurak|ochirmasdan|o'chirmasdan|yalang|yurib turgan|на ходу|ломом|лопатой|голыми|не выключая|отключить датчик|подтянуть болт)/.test(
+  // Check unsafe keywords (apostrophe- and 2026-diacritic-agnostic)
+  const unsafeHit = /(lom|belkurak|ochirmasdan|yalang|yurib turgan|на ходу|ломом|лопатой|голыми|не выключая|отключить датчик|подтянуть болт)/.test(
     rawLower
   );
   if (unsafeHit) {
     return {
       reply:
         lang === 'uz'
-          ? `Xavfli qaror! Ishlayotgan uskunada qo'lda aralashuv qat'iyan taqiqlanadi. To'g'ri algoritm: ${eq.emergencyCase.modelAnswer.uz}`
+          ? `Xavfli qaror! İşlayotgan uskunada qölda aralaşuv qat’iyan taqiqlanadi. Töğri algoritm: ${eq.emergencyCase.modelAnswer.uz}`
           : `Опасное решение! Ручное вмешательство на работающем оборудовании строго запрещено. Правильный алгоритм: ${eq.emergencyCase.modelAnswer.ru}`,
       verdict: 'unsafe',
       scoreDelta: -6,
@@ -592,7 +640,7 @@ export function evaluateInstructorMessage(
     return {
       reply:
         lang === 'uz'
-          ? `Ajoyib javob! Siz xavfsiz to'xtatish va energiya izolyatsiyasining asosiy bosqichlarini to'g'ri ko'rsatdingiz. Tavsiya etilgan to'liq algoritm: ${eq.emergencyCase.modelAnswer.uz}`
+          ? `Ajoyib javob! Siz xavfsiz töxtatiş va energiya izolyatsiyasining asosiy bosqiçlarini töğri körsatdingiz. Tavsiya etilgan töliq algoritm: ${eq.emergencyCase.modelAnswer.uz}`
           : `Отличный ответ! Вы верно указали ключевые шаги безопасного останова и изоляции энергии. Полный эталонный алгоритм: ${eq.emergencyCase.modelAnswer.ru}`,
       verdict: 'safe',
       scoreDelta: 6,
@@ -604,7 +652,7 @@ export function evaluateInstructorMessage(
     return {
       reply:
         lang === 'uz'
-          ? `Qisman to'g'ri, lekin ${eq.lotoCode} qulflash va nol energiyani tekshirish / dispetcherga xabar berish bosqichlari yetishmayapti. To'liq javob: ${eq.emergencyCase.modelAnswer.uz}`
+          ? `Qisman töğri, lekin ${eq.lotoCode} qulflaş, nol energiyani tekşiriş yoki dispetçerga xabar beriş bosqiçlari yetişmayapti. Töliq javob: ${eq.emergencyCase.modelAnswer.uz}`
           : `Частично верно, но не хватает блокировки ${eq.lotoCode}, проверки нулевой энергии или оповещения диспетчера. Эталон: ${eq.emergencyCase.modelAnswer.ru}`,
       verdict: 'partial',
       scoreDelta: 2,
@@ -615,7 +663,7 @@ export function evaluateInstructorMessage(
   return {
     reply:
       lang === 'uz'
-        ? `Javobda aniq TB harakatlari (masalan, STOP, ${eq.lotoCode}, evakuatsiya yoki dispetcherga xabar) ko'rsatilmadi. Qayta urinib ko'ring yoki yuqoridagi tezkor savollardan foydalaning.`
+        ? `Javobda aniq TB harakatlari (masalan, STOP, ${eq.lotoCode}, evakuatsiya yoki dispetçerga xabar) körsatilmadi. Qayta urinib köring yoki yuqoridagi tezkor savollardan foydalaning.`
         : `В ответе не указаны конкретные меры ТБ (например, STOP, ${eq.lotoCode}, эвакуация или оповещение диспетчера). Попробуйте уточнить ответ или воспользуйтесь быстрыми вопросами.`,
     verdict: 'partial',
     scoreDelta: 0,

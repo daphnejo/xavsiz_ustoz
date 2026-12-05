@@ -62,6 +62,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+
+  useEffect(() => {
     if (!toast) return;
     const id = window.setTimeout(() => setToast(null), 3200);
     return () => window.clearTimeout(id);
@@ -107,7 +111,7 @@ export default function App() {
           textScore: 91,
           totalScore: 87,
           reasoning: {
-            uz: `AI Pasport Extractor orqali qo'shilgan (${newEq.modelCode}). Mutaxassis tasdig'i kutilmoqda.`,
+            uz: `AI pasport ajratuvçisi orqali qöşilgan (${newEq.modelCode}). Mas’ul mutaxassis tasdiği kutilmoqda.`,
             ru: `Добавлено через AI-экстрактор паспортов (${newEq.modelCode}). Требуется подтверждение эксперта.`,
           },
           decision: 'pending',
@@ -122,7 +126,7 @@ export default function App() {
       );
       appendLog(
         'catalog',
-        { uz: "Yangi uskuna qo'shildi", ru: 'Добавлено оборудование' },
+        { uz: 'Yangi uskuna qöşildi', ru: 'Добавлено оборудование' },
         `${newEq.id} (${newEq.modelCode})`,
         'amber'
       );
@@ -137,8 +141,8 @@ export default function App() {
     setNormalizationQueue(parsed);
     appendLog(
       'normalization',
-      { uz: 'NGMK inventar yuklandi', ru: 'Загружен инвентарь НГМК' },
-      '18 qator / rows (OKED B07)',
+      { uz: 'NGMK inventari yuklandi', ru: 'Загружен инвентарь НГМК' },
+      '18 qator (OKED B07)',
       'slate'
     );
     showToast(UI_TEXT[lang].toasts.demoLoaded, 'emerald');
@@ -154,7 +158,7 @@ export default function App() {
       appendLog(
         'normalization',
         { uz: 'CSV fayl tahlil qilindi', ru: 'Обработан CSV-файл' },
-        `${fileName} (${parsed.length} rows)`,
+        `${fileName} (${parsed.length})`,
         'amber'
       );
       showToast(`${UI_TEXT[lang].toasts.csvLoaded} (${parsed.length})`, 'emerald');
@@ -194,12 +198,12 @@ export default function App() {
   const handlePromoteCandidate = useCallback(
     (row: NormalizationRow) => {
       const syntheticText = `TEXNIK PASPORT: ${row.rawName}
-OKED: B07 — Maxsus boyitish agregati.
+OKED: B07 — Maxsus boyitiş agregati.
 Quvvat: 55 kW.
 Sinonimlar: ${row.rawName.toLowerCase()}, ${row.inventoryNo.toLowerCase()}.
 LOTO: LOTO-NEW-${row.rowIndex}.
-- Mexanik qisilib qolish va tebranish xavfi (Yuqori)
-SHHV: Kaska, Himoya ko'zoynagi, Quloqchin, Temir uchli etik.
+- Mexanik qisilib qoliş va tebraniş xavfi (Yuqori)
+ŞHV: Kaska, Himoya közoynagi, Quloqçin, Temir uçli etik.
 Standartlar: ISO 12100, NGMK TB-100.`;
       const created = extractEquipmentFromText(syntheticText);
       handleAddEquipment(created);
@@ -301,7 +305,7 @@ Standartlar: ISO 12100, NGMK TB-100.`;
       appendLog(
         'simulator',
         isSafe
-          ? { uz: "Simulyatsiya: to'g'ri", ru: 'Симуляция: верно' }
+          ? { uz: 'Simulyatsiya: töğri', ru: 'Симуляция: верно' }
           : { uz: 'Simulyatsiya: xavfli xato', ru: 'Симуляция: нарушение ТБ' },
         summary,
         isSafe ? 'emerald' : 'rose',
@@ -381,7 +385,7 @@ Standartlar: ISO 12100, NGMK TB-100.`;
                   : 'text-slate-400 hover:text-slate-200'
               }`}
             >
-              O&apos;ZBEKCHA
+              ÖZBEKÇA
             </button>
             <button
               type="button"

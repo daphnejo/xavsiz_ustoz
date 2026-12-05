@@ -165,7 +165,7 @@ export function SimulatorModule({
       timestamp: ts,
     };
 
-    const result = evaluateInstructorMessage(text, activeEq, lang);
+    const result = evaluateInstructorMessage(text, activeEq, lang, PPE_LABELS);
     const botMsg: ChatMessage = {
       id: `msg_b_${Date.now() + 1}`,
       sender: 'instructor',
@@ -185,7 +185,7 @@ export function SimulatorModule({
         activeEq.id,
         result.scoreDelta,
         result.scoreDelta > 0,
-        `${activeWorker.name} (AI Chat) → ${activeEq.modelCode} (${result.scoreDelta > 0 ? '+' : ''}${result.scoreDelta})`
+        `${activeWorker.name} (AI) → ${activeEq.modelCode} (${result.scoreDelta > 0 ? '+' : ''}${result.scoreDelta})`
       );
     }
   };
@@ -236,7 +236,7 @@ export function SimulatorModule({
         : [
             {
               type: 'bar' as const,
-              label: `${activeWorker.name} — ${t.chartLegendReadiness}`,
+              label: `${lang === 'uz' ? activeWorker.name : (activeWorker.nameRu || activeWorker.name)} — ${t.chartLegendReadiness}`,
               data: coreEquipment.map((eq) => activeWorker.knowledgeMap[eq.id] ?? 65),
               backgroundColor: coreEquipment.map((eq) => {
                 const v = activeWorker.knowledgeMap[eq.id] ?? 65;
@@ -318,7 +318,7 @@ export function SimulatorModule({
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-slate-800 pb-6">
         <div className="space-y-1.5">
           <p className="text-xs font-mono text-amber-400 tracking-wide">
-            GMZ-2 · Human-in-the-Loop Synced Simulator
+            {t.kicker}
           </p>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-50">
             {t.title}
@@ -375,7 +375,7 @@ export function SimulatorModule({
                 <WorkerAvatar worker={w} size={44} />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-slate-50 truncate">
-                    {w.name}
+                    {lang === 'uz' ? w.name : (w.nameRu || w.name)}
                   </p>
                   <p className="text-xs text-slate-400 truncate">{w.role[lang]}</p>
                   <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums mt-0.5">
@@ -392,7 +392,7 @@ export function SimulatorModule({
                     </span>
                     <span aria-hidden="true" className="text-slate-600">·</span>
                     <span className="text-slate-500">
-                      {wsConfCount} eq
+                      {wsConfCount} {t.eqUnit}
                     </span>
                     <span aria-hidden="true" className="text-slate-600">·</span>
                     <span className="text-slate-500">
@@ -725,7 +725,11 @@ export function SimulatorModule({
                       >
                         <div className="flex items-center justify-between gap-2 mb-1 text-[11px]">
                           <span className="font-medium text-slate-400">
-                            {msg.sender === 'worker' ? activeWorker.name : 'AI Ustoz'}
+                            {msg.sender === 'worker'
+                              ? lang === 'uz'
+                                ? activeWorker.name
+                                : activeWorker.nameRu || activeWorker.name
+                              : t.instructorName}
                           </span>
                           <div className="flex items-center gap-2 font-mono tabular-nums">
                             {msg.verdict && (

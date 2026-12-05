@@ -14,9 +14,11 @@ import type { Equipment, PpeType, Worker } from '../types';
 function TechnicalBlueprintSvg({
   type,
   modelCode,
+  cadLabel = 'TEXNIK ÇIZMA',
 }: {
   type: Equipment['blueprintType'];
   modelCode: string;
+  cadLabel?: string;
 }) {
   return (
     <div className="relative h-full w-full bg-[#0D1628] flex flex-col items-center justify-center overflow-hidden select-none">
@@ -121,7 +123,7 @@ function TechnicalBlueprintSvg({
           fontSize="10"
           fontFamily="JetBrains Mono, monospace"
         >
-          {modelCode} · CAD SCHEMATIC
+          {modelCode} · {cadLabel}
         </text>
       </svg>
     </div>
@@ -132,10 +134,12 @@ export function EquipmentImage({
   equipment,
   alt,
   className = 'h-48 w-full object-cover',
+  cadLabel,
 }: {
   equipment: Pick<Equipment, 'imageUrl' | 'blueprintType' | 'modelCode'>;
   alt: string;
   className?: string;
+  cadLabel?: string;
 }) {
   const [failed, setFailed] = useState(false);
 
@@ -145,6 +149,7 @@ export function EquipmentImage({
         <TechnicalBlueprintSvg
           type={equipment.blueprintType}
           modelCode={equipment.modelCode}
+          cadLabel={cadLabel}
         />
       </div>
     );
