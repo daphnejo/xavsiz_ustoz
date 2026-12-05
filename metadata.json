@@ -1,0 +1,8 @@
+{
+  "name": "Xavfsiz Ustoz — Uskuna Atlasi",
+  "description": "Industrial equipment catalog, AI inventory normalization, human-in-the-loop workshop matching, and personalized safety simulator built for NGMK (Navoi Mining and Metallurgical Company) by Team 404 Sleep Not Found / Kraken.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
