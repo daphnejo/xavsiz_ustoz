@@ -207,7 +207,7 @@ export function WorkerAvatar({
       width={size}
       height={size}
       viewBox="0 0 64 64"
-      className="shrink-0 rounded-lg border border-slate-700/80"
+      className="shrink-0 rounded-lg border border-slate-300 dark:border-slate-700/80"
       role="img"
       aria-label={worker.name}
     >

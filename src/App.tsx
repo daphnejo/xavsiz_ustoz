@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, ShieldAlert } from 'lucide-react';
+import { CheckCircle2, Moon, ShieldAlert, Sun } from 'lucide-react';
 import { CatalogModule } from './components/CatalogModule';
 import { EnterpriseModule } from './components/EnterpriseModule';
 import { NormalizationModule } from './components/NormalizationModule';
@@ -37,6 +37,7 @@ function nowTimeStr(): string {
 
 export default function App() {
   const [lang, setLang] = useState<Lang>('uz');
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [activeModule, setActiveModule] = useState<ModuleId>('catalog');
   const [focusWorkshopId, setFocusWorkshopId] = useState<string | null>(null);
 
@@ -64,6 +65,10 @@ export default function App() {
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+  }, [theme]);
 
   useEffect(() => {
     if (!toast) return;
@@ -330,15 +335,15 @@ Standartlar: ISO 12100, NGMK TB-100.`;
   ];
 
   return (
-    <div className="min-h-screen bg-[#0B1120] text-slate-100 flex flex-col">
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-150">
       {/* Clean 3-Zone Sticky Top Bar */}
-      <header className="sticky top-0 z-40 bg-[#0B1120]/95 backdrop-blur-md border-b border-slate-800/90">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+      <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#0B1120]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/90 transition-colors duration-150">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
           {/* Zone 1: Single-line Brand Wordmark */}
           <button
             type="button"
             onClick={() => setActiveModule('catalog')}
-            className="font-display text-lg font-bold tracking-tight text-slate-50 hover:text-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-50 hover:text-amber-600 dark:hover:text-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {t.brand}
           </button>
@@ -357,54 +362,86 @@ Standartlar: ISO 12100, NGMK TB-100.`;
                   onClick={() => setActiveModule(item.id)}
                   className={`relative py-5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'text-amber-400'
-                      : 'text-slate-400 hover:text-slate-100'
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                   }`}
                 >
                   {item.label}
                   {active && (
-                    <span className="absolute left-0 right-0 bottom-0 h-0.5 bg-amber-400" />
+                    <span className="absolute left-0 right-0 bottom-0 h-0.5 bg-amber-600 dark:bg-amber-400" />
                   )}
                 </button>
               );
             })}
           </nav>
 
-          {/* Zone 3: Bilingual Toggle Switch (UZ | RU) */}
-          <div
-            role="group"
-            aria-label="Language switch"
-            className="flex items-center p-0.5 bg-[#111827] border border-slate-800 rounded-lg shrink-0"
-          >
+          {/* Zone 3: Theme Toggle (Sun/Moon) + Bilingual Toggle Switch (UZ | RU) */}
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setLang('uz')}
-              className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                lang === 'uz'
-                  ? 'bg-amber-500 text-slate-950'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
+              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+              aria-label={
+                theme === 'dark'
+                  ? lang === 'uz'
+                    ? 'Yoruğ rejimga ötiş'
+                    : 'Переключить на светлую тему'
+                  : lang === 'uz'
+                  ? 'Tungi rejimga ötiş'
+                  : 'Переключить на тёмную тему'
+              }
+              title={
+                theme === 'dark'
+                  ? lang === 'uz'
+                    ? 'Yoruğ rejim'
+                    : 'Светлая тема'
+                  : lang === 'uz'
+                  ? 'Tungi rejim'
+                  : 'Тёмная тема'
+              }
+              className="p-2 rounded-lg bg-slate-100 dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-amber-400 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-500"
             >
-              ÖZBEKÇA
+              {theme === 'dark' ? (
+                <Sun className="w-4 h-4" />
+              ) : (
+                <Moon className="w-4 h-4" />
+              )}
             </button>
-            <button
-              type="button"
-              onClick={() => setLang('ru')}
-              className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                lang === 'ru'
-                  ? 'bg-amber-500 text-slate-950'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
+
+            <div
+              role="group"
+              aria-label="Language switch"
+              className="flex items-center p-0.5 bg-slate-100 dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg shrink-0"
             >
-              РУССКИЙ
-            </button>
+              <button
+                type="button"
+                onClick={() => setLang('uz')}
+                className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  lang === 'uz'
+                    ? 'bg-amber-500 text-slate-950'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                ÖZBEKÇA
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang('ru')}
+                className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  lang === 'ru'
+                    ? 'bg-amber-500 text-slate-950'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                РУССКИЙ
+              </button>
+            </div>
           </div>
         </div>
 
         {/* Compact Mobile Navigation Row */}
         <nav
           aria-label="Mobile"
-          className="md:hidden border-t border-slate-800/80 px-3 flex items-center gap-1 overflow-x-auto"
+          className="md:hidden border-t border-slate-200 dark:border-slate-800/80 px-3 flex items-center gap-1 overflow-x-auto"
         >
           {navItems.map((item) => {
             const active = activeModule === item.id;
@@ -415,8 +452,8 @@ Standartlar: ISO 12100, NGMK TB-100.`;
                 onClick={() => setActiveModule(item.id)}
                 className={`px-3 py-2.5 text-xs font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
                   active
-                    ? 'border-amber-400 text-amber-400'
-                    : 'border-transparent text-slate-400'
+                    ? 'border-amber-600 dark:border-amber-400 text-amber-600 dark:text-amber-400'
+                    : 'border-transparent text-slate-600 dark:text-slate-400'
                 }`}
               >
                 {item.label}
@@ -468,6 +505,7 @@ Standartlar: ISO 12100, NGMK TB-100.`;
         {activeModule === 'simulator' && (
           <SimulatorModule
             lang={lang}
+            theme={theme}
             equipment={equipment}
             workshops={workshops}
             workshopMatches={workshopMatches}
@@ -480,7 +518,7 @@ Standartlar: ISO 12100, NGMK TB-100.`;
       </main>
 
       {/* Quiet Minimal Footer */}
-      <footer className="border-t border-slate-800/80 py-6 mt-auto">
+      <footer className="border-t border-slate-200 dark:border-slate-800/80 py-6 mt-auto">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-slate-500">
           <span>
             {t.footer.enterprise} · {t.footer.team}
@@ -494,12 +532,12 @@ Standartlar: ISO 12100, NGMK TB-100.`;
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-lg border text-xs font-medium shadow-xl bg-[#111827] ${
+          className={`fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-lg border text-xs font-medium shadow-xl bg-white dark:bg-[#111827] ${
             toast.tone === 'emerald'
-              ? 'border-emerald-500/40 text-emerald-300'
+              ? 'border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
               : toast.tone === 'rose'
-              ? 'border-rose-500/40 text-rose-300'
-              : 'border-amber-500/40 text-amber-300'
+              ? 'border-rose-300 dark:border-rose-500/40 text-rose-700 dark:text-rose-300'
+              : 'border-amber-300 dark:border-amber-500/40 text-amber-700 dark:text-amber-300'
           }`}
         >
           {toast.tone === 'rose' ? (
