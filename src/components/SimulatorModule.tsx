@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Award,
   CheckCircle2,
+  Loader2,
   Lock,
   MessageSquare,
   RotateCcw,
@@ -27,7 +28,7 @@ import type {
   Workshop,
   WorkshopMatch,
 } from '../types';
-import { evaluateInstructorMessage } from '../utils/fuzzyEngine';
+import { askSafetyMentorWithGemini } from '../utils/geminiClient';
 import {
   playHazardAlarm,
   playPadlockClick,
@@ -45,6 +46,8 @@ interface SimulatorModuleProps {
   workshopMatches: WorkshopMatch[];
   workers: Worker[];
   focusWorkshopId?: string | null;
+  focusEquipmentId?: string | null;
+  onFocusHandled?: () => void;
   onEvaluateWorker: (
     workerId: string,
     equipmentId: string,
@@ -70,6 +73,8 @@ export function SimulatorModule({
   workshopMatches,
   workers,
   focusWorkshopId,
+  focusEquipmentId,
+  onFocusHandled,
   onEvaluateWorker,
   onGoToEnterprise,
 }: SimulatorModuleProps) {
@@ -100,6 +105,7 @@ export function SimulatorModule({
   // AI Mentor Chat & Chart.js
   const [chatInput, setChatInput] = useState<string>('');
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
+  const [isMentorThinking, setIsMentorThinking] = useState<boolean>(false);
   const [chartMode, setChartMode] = useState<'workshop' | 'worker'>('workshop');
 
   const flashTimerRef = useRef<number | null>(null);
@@ -143,11 +149,39 @@ export function SimulatorModule({
     setTimerActive(true);
   };
 
-  // Keep selectedEqId valid in real time if an item is rejected in Module 3
+  // If navigated from Home with a specific machine, jump to its confirmed workshop
+  useEffect(() => {
+    if (!focusEquipmentId) return;
+    const confirmedMatch = workshopMatches.find(
+      (m) => m.equipmentId === focusEquipmentId && m.decision === 'confirmed'
+    );
+    if (!confirmedMatch) return;
+    const matchWorker = workers.find((w) => w.workshopId === confirmedMatch.workshopId);
+    if (matchWorker && matchWorker.id !== selectedWorkerId) {
+      setSelectedWorkerId(matchWorker.id);
+    }
+  }, [focusEquipmentId, workshopMatches, workers, selectedWorkerId]);
+
+  // Keep selectedEqId valid in real time & honor focusEquipmentId once available
   useEffect(() => {
     if (confirmedEquipment.length === 0) {
       setSelectedEqId('');
       return;
+    }
+    if (focusEquipmentId) {
+      const targetEq = confirmedEquipment.find((e) => e.id === focusEquipmentId);
+      if (targetEq) {
+        const nextMission = getMissionForEquipment(
+          targetEq.id,
+          targetEq.name.uz,
+          targetEq.name.ru
+        );
+        setSelectedEqId(targetEq.id);
+        resetMissionState(nextMission.timeLimitSec);
+        setChatHistory([]);
+        onFocusHandled?.();
+        return;
+      }
     }
     if (!confirmedEquipment.some((e) => e.id === selectedEqId)) {
       const nextEq = confirmedEquipment[0];
@@ -156,7 +190,7 @@ export function SimulatorModule({
       resetMissionState(nextMission.timeLimitSec);
       setChatHistory([]);
     }
-  }, [confirmedEquipment, selectedEqId]);
+  }, [confirmedEquipment, selectedEqId, focusEquipmentId, onFocusHandled]);
 
   const activeEq = useMemo(
     () => confirmedEquipment.find((e) => e.id === selectedEqId) || null,
@@ -326,9 +360,13 @@ export function SimulatorModule({
     }
   };
 
-  const handleSendChat = (textOverride?: string) => {
+  const handleSendChat = async (textOverride?: string) => {
     const text = (textOverride ?? chatInput).trim();
-    if (!text || !activeEq) return;
+    if (!text || !activeEq || isMentorThinking) return;
+
+    const eqSnapshot = activeEq;
+    const workerSnapshot = activeWorker;
+    const missionSnapshot = { powerOff, lotoLocked, hazardCleared, mistakes };
 
     const now = new Date();
     const ts = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -340,28 +378,42 @@ export function SimulatorModule({
       timestamp: ts,
     };
 
-    const result = evaluateInstructorMessage(text, activeEq, lang, PPE_LABELS);
-    const botMsg: ChatMessage = {
-      id: `msg_b_${Date.now() + 1}`,
-      sender: 'instructor',
-      text: result.reply,
-      verdict: result.verdict,
-      citations: result.citations,
-      scoreDelta: result.scoreDelta !== 0 ? result.scoreDelta : undefined,
-      timestamp: ts,
-    };
-
-    setChatHistory((prev) => [...prev, userMsg, botMsg]);
+    setChatHistory((prev) => [...prev, userMsg]);
     setChatInput('');
+    setIsMentorThinking(true);
 
-    if (result.scoreDelta !== 0) {
-      onEvaluateWorker(
-        activeWorker.id,
-        activeEq.id,
-        result.scoreDelta,
-        result.scoreDelta > 0,
-        `${activeWorker.name} (AI) → ${activeEq.modelCode} (${result.scoreDelta > 0 ? '+' : ''}${result.scoreDelta})`
-      );
+    try {
+      const result = await askSafetyMentorWithGemini(text, eqSnapshot, lang, missionSnapshot);
+      const replyTime = new Date();
+      const replyTs = `${String(replyTime.getHours()).padStart(2, '0')}:${String(
+        replyTime.getMinutes()
+      ).padStart(2, '0')}`;
+
+      const botMsg: ChatMessage = {
+        id: `msg_b_${Date.now() + 1}`,
+        sender: 'instructor',
+        text: result.reply,
+        verdict: result.verdict,
+        citations: result.citations,
+        scoreDelta: result.scoreDelta !== 0 ? result.scoreDelta : undefined,
+        timestamp: replyTs,
+      };
+
+      setChatHistory((prev) => [...prev, botMsg]);
+
+      if (result.scoreDelta !== 0) {
+        onEvaluateWorker(
+          workerSnapshot.id,
+          eqSnapshot.id,
+          result.scoreDelta,
+          result.scoreDelta > 0,
+          `${workerSnapshot.name} (AI) → ${eqSnapshot.modelCode} (${
+            result.scoreDelta > 0 ? '+' : ''
+          }${result.scoreDelta})`
+        );
+      }
+    } finally {
+      setIsMentorThinking(false);
     }
   };
 
@@ -952,22 +1004,24 @@ export function SimulatorModule({
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      disabled={isMentorThinking}
                       onClick={() => handleSendChat(t.quickQuestion1)}
-                      className="text-[11px] text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400 bg-slate-50 dark:bg-transparent border border-slate-200 dark:border-slate-700 hover:border-amber-500/50 rounded-md px-2.5 py-1 transition-colors cursor-pointer"
+                      className="text-[11px] text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400 bg-slate-50 dark:bg-transparent border border-slate-200 dark:border-slate-700 hover:border-amber-500/50 rounded-md px-2.5 py-1 transition-colors cursor-pointer disabled:opacity-50"
                     >
                       {t.quickQuestion1}
                     </button>
                     <button
                       type="button"
+                      disabled={isMentorThinking}
                       onClick={() => handleSendChat(t.quickQuestion2)}
-                      className="text-[11px] text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400 bg-slate-50 dark:bg-transparent border border-slate-200 dark:border-slate-700 hover:border-amber-500/50 rounded-md px-2.5 py-1 transition-colors cursor-pointer"
+                      className="text-[11px] text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400 bg-slate-50 dark:bg-transparent border border-slate-200 dark:border-slate-700 hover:border-amber-500/50 rounded-md px-2.5 py-1 transition-colors cursor-pointer disabled:opacity-50"
                     >
                       {t.quickQuestion2}
                     </button>
                   </div>
                 </div>
 
-                {chatHistory.length > 0 && (
+                {(chatHistory.length > 0 || isMentorThinking) && (
                   <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
                     {chatHistory.map((msg) => (
                       <div
@@ -1027,6 +1081,16 @@ export function SimulatorModule({
                         )}
                       </div>
                     ))}
+                    {isMentorThinking && (
+                      <div className="p-3 rounded-lg text-xs bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 mr-4 inline-flex items-center gap-2">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-500" />
+                        <span>
+                          {lang === 'uz'
+                            ? 'AI Ustoz javobni baholamoqda...'
+                            : 'AI-наставник оценивает ответ...'}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1041,15 +1105,20 @@ export function SimulatorModule({
                     type="text"
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
+                    disabled={isMentorThinking}
                     placeholder={t.chatPlaceholder}
-                    className="flex-1 px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-amber-500/70"
+                    className="flex-1 px-3.5 py-2.5 text-xs bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-amber-500/70 disabled:opacity-60"
                   />
                   <button
                     type="submit"
-                    disabled={!chatInput.trim()}
+                    disabled={!chatInput.trim() || isMentorThinking}
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-slate-950 text-xs font-semibold transition-colors cursor-pointer shrink-0"
                   >
-                    <Send className="w-3.5 h-3.5" />
+                    {isMentorThinking ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Send className="w-3.5 h-3.5" />
+                    )}
                     <span>{t.sendAnswer}</span>
                   </button>
                 </form>

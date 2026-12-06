@@ -1,2 +1,4 @@
 User-agent: *
 Allow: /
+
+Sitemap: https://xavsiz-ustoz.vercel.app/sitemap.xml

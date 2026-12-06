@@ -1,44 +1,78 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Check,
+  Code2,
   Download,
   FileSpreadsheet,
+  Loader2,
   Plus,
   RotateCcw,
   Search,
+  ShieldCheck,
+  Sparkles,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { UI_TEXT } from '../data/i18n';
-import type { Lang, NormalizationRow, NormStatus } from '../types';
+import type { Equipment, Lang, NormalizationRow, NormStatus } from '../types';
+import {
+  normalizeSingleWithGemini,
+  type AiNormalizedResult,
+} from '../utils/geminiClient';
 
 interface NormalizationModuleProps {
   lang: Lang;
+  equipment: Equipment[];
   rows: NormalizationRow[];
   onLoadDemo: () => void;
   onUploadCsv: (csvText: string, fileName: string) => void;
   onClear: () => void;
   onUpdateRowStatus: (rowId: string, status: NormStatus) => void;
   onPromoteCandidate: (row: NormalizationRow) => void;
+  onAddAiRow: (rawName: string, result: AiNormalizedResult) => void;
 }
 
 type FilterStatus = 'all' | NormStatus;
 
 export function NormalizationModule({
   lang,
+  equipment,
   rows,
   onLoadDemo,
   onUploadCsv,
   onClear,
   onUpdateRowStatus,
   onPromoteCandidate,
+  onAddAiRow,
 }: NormalizationModuleProps) {
   const t = UI_TEXT[lang].normalization;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [statusFilter, setStatusFilter] = useState<FilterStatus>('all');
   const [search, setSearch] = useState('');
+
+  // Live Gemini single-item normalizer state
+  const [aiQuery, setAiQuery] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiResult, setAiResult] = useState<AiNormalizedResult | null>(null);
+  const [aiLastRaw, setAiLastRaw] = useState('');
+  const [showRawJson, setShowRawJson] = useState(false);
+
+  const handleRunSingleAi = async (override?: string) => {
+    const query = (override ?? aiQuery).trim();
+    if (!query || aiLoading) return;
+    if (override !== undefined) setAiQuery(override);
+    setAiLoading(true);
+    setAiLastRaw(query);
+    try {
+      const res = await normalizeSingleWithGemini(query, lang, equipment);
+      setAiResult(res);
+    } finally {
+      setAiLoading(false);
+    }
+  };
 
   const metrics = useMemo(() => {
     const rawCount = rows.length;
@@ -234,6 +268,179 @@ export function NormalizationModule({
             {metrics.pending}
           </p>
         </div>
+      </div>
+
+      {/* Live AI Single Equipment Name Normalizer */}
+      <div className="rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <label
+            htmlFor="ai-raw-name-input"
+            className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100"
+          >
+            <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>
+              {lang === 'uz'
+                ? 'Yangi xom uskuna nomini AI orqali tekşiriş'
+                : 'Проверить новое название оборудования через AI'}
+            </span>
+          </label>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            {['буровая установка СБШ-250', 'eski maydalagiç'].map((sample) => (
+              <button
+                key={sample}
+                type="button"
+                disabled={aiLoading}
+                onClick={() => handleRunSingleAi(sample)}
+                className="px-2.5 py-1 rounded-md bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-amber-500/60 hover:text-amber-600 dark:hover:text-amber-400 font-mono transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {sample}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleRunSingleAi();
+          }}
+          className="flex flex-col sm:flex-row gap-2.5"
+        >
+          <input
+            id="ai-raw-name-input"
+            type="text"
+            value={aiQuery}
+            onChange={(e) => setAiQuery(e.target.value)}
+            placeholder={
+              lang === 'uz'
+                ? 'Masalan: буровая установка СБШ-250, nasos grt-800, eski maydalagiç...'
+                : 'Например: буровая установка СБШ-250, насос ГРТ-800, старая дробилка...'
+            }
+            className="flex-1 px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-[#0B1120] border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-amber-500"
+          />
+          <button
+            type="submit"
+            disabled={!aiQuery.trim() || aiLoading}
+            aria-label={lang === 'uz' ? 'AI orqali tekşiriş' : 'Проверить через AI'}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {aiLoading ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Sparkles className="w-4 h-4" />
+            )}
+            <span>
+              {aiLoading
+                ? lang === 'uz'
+                  ? 'Tahlil qilinmoqda...'
+                  : 'Анализ...'
+                : lang === 'uz'
+                ? 'AI tekşiriş'
+                : 'Проверить AI'}
+            </span>
+          </button>
+        </form>
+
+        {aiResult && (
+          <div className="rounded-xl bg-slate-50 dark:bg-[#0B1120] border border-amber-500/35 p-4 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  “{aiLastRaw}” →
+                </p>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-50">
+                  {aiResult.canonical_name}
+                </h3>
+                <p className="text-xs font-mono text-amber-700 dark:text-amber-400">
+                  {aiResult.category}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`px-2.5 py-1 rounded-md text-xs font-mono font-bold tabular-nums border ${
+                    aiResult.confidence >= 80
+                      ? 'bg-emerald-50 dark:bg-emerald-500/12 border-emerald-300 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-amber-50 dark:bg-amber-500/12 border-amber-300 dark:border-amber-500/40 text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  {aiResult.confidence}%{' '}
+                  {lang === 'uz' ? 'işonç' : 'увер.'}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => setShowRawJson((v) => !v)}
+                  aria-label="JSON"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-mono bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-amber-500/60 transition-colors cursor-pointer"
+                >
+                  <Code2 className="w-3.5 h-3.5" />
+                  <span>JSON</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAddAiRow(aiLastRaw, aiResult);
+                    setAiResult(null);
+                    setAiQuery('');
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-md text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{lang === 'uz' ? 'Jadvalga qöşiş' : 'В таблицу'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <div className="space-y-1.5">
+                <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-700 dark:text-rose-400">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  <span>{lang === 'uz' ? 'Asosiy xavflar' : 'Основные риски'}</span>
+                </p>
+                <ul className="space-y-1 text-xs text-slate-700 dark:text-slate-300 list-disc pl-4">
+                  {aiResult.hazards.map((hz) => (
+                    <li key={hz}>{hz}</li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>{lang === 'uz' ? 'Majburiy ŞHV (PPE)' : 'Обязательные СИЗ'}</span>
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {aiResult.ppe.map((item) => (
+                    <span
+                      key={item}
+                      className="px-2.5 py-1 rounded-md text-[11px] bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200"
+                    >
+                      {item}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {showRawJson && (
+              <pre className="p-3 rounded-lg bg-slate-900 text-amber-200 text-[11px] font-mono overflow-x-auto leading-relaxed">
+                {JSON.stringify(
+                  {
+                    canonical_name: aiResult.canonical_name,
+                    category: aiResult.category,
+                    confidence: aiResult.confidence,
+                    hazards: aiResult.hazards,
+                    ppe: aiResult.ppe,
+                  },
+                  null,
+                  2
+                )}
+              </pre>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Empty State vs Data Grid */}

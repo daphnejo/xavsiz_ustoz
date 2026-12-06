@@ -14,7 +14,8 @@ import {
 import { PPE_LABELS, SEVERITY_LABELS, UI_TEXT } from '../data/i18n';
 import { SAMPLE_MANUAL_TEXTS } from '../data/initialData';
 import type { Equipment, Lang, Workshop, WorkshopMatch } from '../types';
-import { extractEquipmentFromText, getDisplayAliases } from '../utils/fuzzyEngine';
+import { getDisplayAliases } from '../utils/fuzzyEngine';
+import { extractManualWithGemini } from '../utils/geminiClient';
 import { EquipmentImage, PpeIcon } from './EquipmentVisual';
 
 interface CatalogModuleProps {
@@ -81,15 +82,16 @@ export function CatalogModule({
     });
   }, [equipment, search, filter]);
 
-  const handleRunExtraction = () => {
-    if (!rawManualText.trim()) return;
+  const handleRunExtraction = async () => {
+    if (!rawManualText.trim() || isExtracting) return;
     setIsExtracting(true);
     setExtractedEq(null);
-    window.setTimeout(() => {
-      const parsed = extractEquipmentFromText(rawManualText);
+    try {
+      const parsed = await extractManualWithGemini(rawManualText, lang);
       setExtractedEq(parsed);
+    } finally {
       setIsExtracting(false);
-    }, 450);
+    }
   };
 
   const handleConfirmAdd = () => {

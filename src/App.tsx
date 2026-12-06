@@ -32,6 +32,7 @@ import {
   normalizeInventoryRows,
   parseCsvFile,
 } from './utils/fuzzyEngine';
+import type { AiNormalizedResult } from './utils/geminiClient';
 
 function nowTimeStr(): string {
   const d = new Date();
@@ -43,6 +44,7 @@ export default function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [activeModule, setActiveModule] = useState<ModuleId>('home');
   const [focusWorkshopId, setFocusWorkshopId] = useState<string | null>(null);
+  const [focusEquipmentId, setFocusEquipmentId] = useState<string | null>(null);
   const [showSplash, setShowSplash] = useState(true);
 
   // Shared Live Reactive State across all 4 modules
@@ -239,6 +241,51 @@ Standartlar: ISO 12100, NGMK TB-100.`;
     [handleAddEquipment, lang, showToast]
   );
 
+  // Module 2: Add live Gemini single-name normalization result into the queue
+  const handleAddAiNormalizedRow = useCallback(
+    (rawName: string, result: AiNormalizedResult) => {
+      const matchedEq = result.matched_id
+        ? equipment.find((e) => e.id === result.matched_id)
+        : undefined;
+      const newRow: NormalizationRow = {
+        id: `norm_ai_${Date.now()}`,
+        rowIndex: normalizationQueue.length + 1,
+        rawName,
+        workshopHint: 'GMZ-2 (AI)',
+        inventoryNo: `AI-${String(normalizationQueue.length + 1).padStart(3, '0')}`,
+        matchedEquipmentId: matchedEq ? matchedEq.id : null,
+        matchedName: matchedEq
+          ? matchedEq.name
+          : { uz: result.canonical_name, ru: result.canonical_name },
+        confidence: result.confidence,
+        method: matchedEq ? 'embedding' : 'candidate',
+        status: matchedEq
+          ? result.confidence >= 85
+            ? 'auto_linked'
+            : 'needs_review'
+          : 'new_candidate',
+        explanation: {
+          uz: `AI tahlili · ${result.category}`,
+          ru: `AI-анализ · ${result.category}`,
+        },
+      };
+      setNormalizationQueue((prev) => [newRow, ...prev]);
+      appendLog(
+        'normalization',
+        { uz: 'AI uskuna tekşirildi', ru: 'AI-проверка оборудования' },
+        `${rawName} → ${result.canonical_name} (${result.confidence}%)`,
+        matchedEq ? 'emerald' : 'amber'
+      );
+      showToast(
+        lang === 'uz'
+          ? 'AI natijasi inventar jadvaliga qöşildi'
+          : 'Результат AI добавлен в таблицу',
+        'emerald'
+      );
+    },
+    [appendLog, equipment, lang, normalizationQueue.length, showToast]
+  );
+
   // Module 3: Human-in-the-Loop Confirm / Reject (immediately updates Module 4!)
   const handleDecideMatch = useCallback(
     (matchId: string, decision: MatchDecision) => {
@@ -334,6 +381,25 @@ Standartlar: ISO 12100, NGMK TB-100.`;
   const navigateTo = useCallback((target: ModuleId) => {
     setActiveModule(target);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleOpenMachineInSimulator = useCallback(
+    (equipmentId: string) => {
+      const confirmedMatch = workshopMatches.find(
+        (m) => m.equipmentId === equipmentId && m.decision === 'confirmed'
+      );
+      if (confirmedMatch) {
+        setFocusWorkshopId(confirmedMatch.workshopId);
+      }
+      setFocusEquipmentId(equipmentId);
+      setActiveModule('simulator');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [workshopMatches]
+  );
+
+  const handleClearFocusEquipment = useCallback(() => {
+    setFocusEquipmentId(null);
   }, []);
 
   const approvedNormCount = normalizationQueue.filter(
@@ -519,6 +585,7 @@ Standartlar: ISO 12100, NGMK TB-100.`;
         {activeModule === 'home' && (
           <HomeModule
             lang={lang}
+            equipment={equipment}
             equipmentCount={equipment.length}
             normalizedCount={normalizationQueue.length}
             approvedNormCount={approvedNormCount}
@@ -527,6 +594,7 @@ Standartlar: ISO 12100, NGMK TB-100.`;
             workersCount={workers.length}
             avgSafetyScore={avgSafetyScore}
             onNavigate={navigateTo}
+            onOpenMachineInSimulator={handleOpenMachineInSimulator}
           />
         )}
 
@@ -543,12 +611,14 @@ Standartlar: ISO 12100, NGMK TB-100.`;
         {activeModule === 'normalization' && (
           <NormalizationModule
             lang={lang}
+            equipment={equipment}
             rows={normalizationQueue}
             onLoadDemo={handleLoadDemo}
             onUploadCsv={handleUploadCsv}
             onClear={() => setNormalizationQueue([])}
             onUpdateRowStatus={handleUpdateRowStatus}
             onPromoteCandidate={handlePromoteCandidate}
+            onAddAiRow={handleAddAiNormalizedRow}
           />
         )}
 
@@ -576,6 +646,8 @@ Standartlar: ISO 12100, NGMK TB-100.`;
             workshopMatches={workshopMatches}
             workers={workers}
             focusWorkshopId={focusWorkshopId}
+            focusEquipmentId={focusEquipmentId}
+            onFocusHandled={handleClearFocusEquipment}
             onEvaluateWorker={handleEvaluateWorker}
             onGoToEnterprise={() => setActiveModule('enterprise')}
           />
