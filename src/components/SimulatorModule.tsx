@@ -35,8 +35,15 @@ import {
   playPowerDown,
   playSuccessChime,
 } from '../utils/soundEffects';
+import { speakAiText, stopAiSpeech } from '../utils/voiceEngine';
 import { EquipmentImage, PpeIcon, WorkerAvatar } from './EquipmentVisual';
 import { MachineSimulator3D } from './MachineSimulator3D';
+import {
+  PPE_ORDER,
+  PpeDressingSimulator3D,
+  type PpeFeedbackState,
+  type PpeStepId,
+} from './PpeDressingSimulator3D';
 
 interface SimulatorModuleProps {
   lang: Lang;
@@ -92,6 +99,17 @@ export function SimulatorModule({
   const [feedback, setFeedback] = useState<MissionFeedback | null>(null);
   const [flashAlarm, setFlashAlarm] = useState(false);
   const [shakeVersion, setShakeVersion] = useState(0);
+
+  // Two-stage 3D Training Flow: Stage 1 (PPE Dressing) -> Stage 2 (3D Machine & LOTO)
+  const [simStage, setSimStage] = useState<'ppe' | 'loto'>('ppe');
+  const [equippedPpe, setEquippedPpe] = useState<PpeStepId[]>([]);
+  const [ppeErrorItemId, setPpeErrorItemId] = useState<PpeStepId | null>(null);
+  const [ppeErrorVersion, setPpeErrorVersion] = useState(0);
+  const [ppeFeedback, setPpeFeedback] = useState<PpeFeedbackState | null>(null);
+  const [transitioningToStage2, setTransitioningToStage2] = useState(false);
+  const [ppeBonusAwarded, setPpeBonusAwarded] = useState(false);
+  const stage2TimerRef = useRef<number | null>(null);
+  const stage2SwoopRef = useRef<number | null>(null);
 
   // Camera & audio dock state
   const [activePreset, setActivePreset] = useState<CameraPresetId>('overview');
@@ -202,9 +220,9 @@ export function SimulatorModule({
     return getMissionForEquipment(activeEq.id, activeEq.name.uz, activeEq.name.ru);
   }, [activeEq]);
 
-  // Countdown Timer
+  // Countdown Timer (runs only in Stage 2: 3D LOTO Machine Simulator)
   useEffect(() => {
-    if (!activeEq || !timerActive || hazardCleared) return;
+    if (!activeEq || !timerActive || hazardCleared || simStage !== 'loto') return;
     if (timeLeft <= 0) {
       setTimerActive(false);
       return;
@@ -213,13 +231,168 @@ export function SimulatorModule({
       setTimeLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [activeEq, timerActive, hazardCleared, timeLeft]);
+  }, [activeEq, timerActive, hazardCleared, timeLeft, simStage]);
 
   useEffect(() => {
     return () => {
       if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+      if (stage2TimerRef.current) window.clearTimeout(stage2TimerRef.current);
+      if (stage2SwoopRef.current) window.clearTimeout(stage2SwoopRef.current);
+      stopAiSpeech();
     };
   }, []);
+
+  const clearStage2Timers = () => {
+    if (stage2TimerRef.current) {
+      window.clearTimeout(stage2TimerRef.current);
+      stage2TimerRef.current = null;
+    }
+    if (stage2SwoopRef.current) {
+      window.clearTimeout(stage2SwoopRef.current);
+      stage2SwoopRef.current = null;
+    }
+  };
+
+  const triggerSmoothStage2Transition = () => {
+    clearStage2Timers();
+    setTransitioningToStage2(true);
+    stage2TimerRef.current = window.setTimeout(() => {
+      setTransitioningToStage2(false);
+      setSimStage('loto');
+      setActivePreset('overview');
+      setPresetVersion((v) => v + 1);
+    }, 520);
+  };
+
+  const handleResetPpe = () => {
+    clearStage2Timers();
+    stopAiSpeech();
+    setEquippedPpe([]);
+    setPpeErrorItemId(null);
+    setPpeFeedback(null);
+    setTransitioningToStage2(false);
+    setSimStage('ppe');
+  };
+
+  const handleAttemptEquipPpe = (id: PpeStepId) => {
+    if (equippedPpe.includes(id)) return;
+    const expectedId = PPE_ORDER[equippedPpe.length];
+
+    if (id !== expectedId) {
+      playHazardAlarm(soundEnabled);
+      setPpeErrorItemId(id);
+      setPpeErrorVersion((v) => v + 1);
+
+      let errMsgUz = '';
+      let errMsgRu = '';
+
+      if (id === 'gloves_boots' && (!equippedPpe.includes('helmet') || !equippedPpe.includes('goggles_respirator'))) {
+        errMsgUz =
+          'XATO TARTIB! Avval dielektrik qölqopni kiysangiz, kaska va respiratorni töğri taqiş qiyinlaşadi. Avval kaskadan boşlang!';
+        errMsgRu =
+          'НЕВЕРНЫЙ ПОРЯДОК! Если сначала надеть диэлектрические перчатки, правильно закрепить каску и респиратор будет невозможно. Начните с каски!';
+      } else if (id === 'gloves_boots') {
+        errMsgUz =
+          'XATO TARTIB! Qalin dielektrik qölqop bilan quloqçinni sozlaş qiyin. Avval şovqinga qarşi quloqçinni taqing!';
+        errMsgRu =
+          'НЕВЕРНЫЙ ПОРЯДОК! В толстых диэлектрических перчатках трудно отрегулировать наушники. Сначала наденьте наушники!';
+      } else if (expectedId === 'helmet') {
+        errMsgUz =
+          'XATO TARTIB! Birinçi navbatda himoya kaskasini (#F59E0B) kiyiş şart — u boşni va keyingi közoynak/quloqçin tizimini himoyalaydi.';
+        errMsgRu =
+          'НЕВЕРНЫЙ ПОРЯДОК! Первой всегда надевается защитная каска (#F59E0B) — она защищает голову и задаёт посадку остальных СИЗ.';
+      } else if (expectedId === 'goggles_respirator') {
+        errMsgUz =
+          'XATO TARTIB! Quloqçindan oldin himoya közoynagi va FFP3 respiratorni taqing, çunki tasma quloqçin ostidan ötişi kerak!';
+        errMsgRu =
+          'НЕВЕРНЫЙ ПОРЯДОК! До наушников наденьте очки и респиратор FFP3, чтобы их ремешки плотно прилегали под чашками наушников!';
+      } else {
+        errMsgUz =
+          'XATO TARTIB! Tartib: 1. Kaska → 2. Közoynak & Respirator → 3. Quloqçin → 4. Dielektrik qölqop & Etik.';
+        errMsgRu =
+          'НЕВЕРНЫЙ ПОРЯДОК! Порядок: 1. Каска → 2. Очки и респиратор → 3. Наушники → 4. Диэл. перчатки и ботинки.';
+      }
+
+      const msg = lang === 'uz' ? errMsgUz : errMsgRu;
+      setPpeFeedback({
+        tone: 'error',
+        title: lang === 'uz' ? 'XATO TARTIB · AI Ogohlantiriş' : 'НЕВЕРНЫЙ ПОРЯДОК · Предупреждение AI',
+        message: msg,
+      });
+      if (soundEnabled) {
+        speakAiText(msg, lang);
+      }
+      return;
+    }
+
+    // Correct order!
+    const nextEquipped = [...equippedPpe, id];
+    setEquippedPpe(nextEquipped);
+    setPpeErrorItemId(null);
+
+    if (nextEquipped.length < 4) {
+      playPadlockClick(soundEnabled);
+      const stepNotes: Record<PpeStepId, { uz: string; ru: string }> = {
+        helmet: {
+          uz: '1/4 ✓ Himoya kaskasi kiyildi! Endi közoynak va FFP3 respiratorni taqing.',
+          ru: '1/4 ✓ Защитная каска надета! Теперь наденьте очки и респиратор FFP3.',
+        },
+        goggles_respirator: {
+          uz: '2/4 ✓ Közoynak va respirator mahkamlandi! Endi şovqinga qarşi quloqçinni taqing.',
+          ru: '2/4 ✓ Очки и респиратор закреплены! Теперь наденьте противошумные наушники.',
+        },
+        earmuffs: {
+          uz: '3/4 ✓ Quloqçin taqildi! Oxirgi qadam: dielektrik qölqop va maxsus etikni kiying.',
+          ru: '3/4 ✓ Наушники надеты! Последний шаг: наденьте диэлектрические перчатки и ботинки.',
+        },
+        gloves_boots: { uz: '', ru: '' },
+      };
+      const note = stepNotes[id][lang];
+      setPpeFeedback({
+        tone: 'step',
+        title:
+          lang === 'uz'
+            ? `Töğri qadam (${nextEquipped.length}/4)`
+            : `Верный шаг (${nextEquipped.length}/4)`,
+        message: note,
+      });
+      if (soundEnabled) {
+        speakAiText(note, lang);
+      }
+    } else {
+      // All 4 PPE items worn in exact order!
+      playSuccessChime(soundEnabled);
+      const doneMsg =
+        lang === 'uz'
+          ? 'PPE 100% Tayyor! Barça himoya vositalari töğri tartibda kiyildi. 2-bosqiç: 3D Stanok & LOTO simulyatsiyasi oçildi!'
+          : 'СИЗ готовы на 100%! Все средства защиты надеты в верном порядке. Этап 2: 3D-симулятор станка и LOTO открыт!';
+      setPpeFeedback({
+        tone: 'success',
+        title: lang === 'uz' ? 'PPE 100% Tayyor! · +5 ball' : 'СИЗ готовы на 100%! · +5 баллов',
+        message: doneMsg,
+      });
+      if (soundEnabled) {
+        speakAiText(doneMsg, lang);
+      }
+      if (!ppeBonusAwarded && activeEq) {
+        setPpeBonusAwarded(true);
+        onEvaluateWorker(
+          activeWorker.id,
+          activeEq.id,
+          5,
+          true,
+          lang === 'uz'
+            ? '3D PPE kiyiş tartibi: 4/4 töğri (+5)'
+            : '3D-надевание СИЗ: 4/4 верно (+5)'
+        );
+      }
+      // Smoothly swoop camera into Stage 2 after brief celebration
+      clearStage2Timers();
+      stage2SwoopRef.current = window.setTimeout(() => {
+        triggerSmoothStage2Transition();
+      }, 1750);
+    }
+  };
 
   const triggerAlarmFlash = () => {
     setFlashAlarm(true);
@@ -758,7 +931,120 @@ export function SimulatorModule({
           {activeEq && activeMission && (
             <div className="xl:col-span-8 space-y-6">
               <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs dark:shadow-none">
-                {/* Real-Time Interactive Three.js 3D Viewport */}
+                {/* Two-Stage 3D Training Stepper Bar */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D1424]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearStage2Timers();
+                      setTransitioningToStage2(false);
+                      setSimStage('ppe');
+                    }}
+                    className={`flex items-center justify-between gap-2 px-4 py-3 text-left border-b sm:border-b-0 sm:border-r border-slate-200 dark:border-slate-800 transition-colors cursor-pointer ${
+                      simStage === 'ppe'
+                        ? 'bg-amber-500/12 dark:bg-amber-500/15 border-l-2 border-l-amber-500'
+                        : 'hover:bg-slate-100 dark:hover:bg-slate-800/40'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                        {lang === 'uz' ? 'BOSQIÇ 1' : 'ЭТАП 1'}
+                      </p>
+                      <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-50 truncate">
+                        {lang === 'uz'
+                          ? '3D Himoya Vositalarini Kiyiş (PPE)'
+                          : '3D-надевание СИЗ'}
+                      </p>
+                    </div>
+                    <span
+                      className={`font-mono text-[11px] font-bold px-2 py-0.5 rounded-md border shrink-0 ${
+                        equippedPpe.length === 4
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35'
+                          : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35'
+                      }`}
+                    >
+                      {equippedPpe.length === 4 ? '4/4 ✓' : `${equippedPpe.length}/4`}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (equippedPpe.length < 4) {
+                        playHazardAlarm(soundEnabled);
+                        const lockMsg =
+                          lang === 'uz'
+                            ? '2-bosqiç qulflangan! Stanokka yaqinlaşişdan oldin barça 4 ta himoya vositasini töğri tartibda kiying.'
+                            : 'Этап 2 заблокирован! Перед подходом к станку наденьте все 4 СИЗ в верном порядке.';
+                        setPpeFeedback({
+                          tone: 'error',
+                          title:
+                            lang === 'uz'
+                              ? 'Stanokka kiriş taqiqlangan'
+                              : 'Допуск к станку закрыт',
+                          message: lockMsg,
+                        });
+                        if (soundEnabled) speakAiText(lockMsg, lang);
+                        return;
+                      }
+                      setSimStage('loto');
+                    }}
+                    className={`flex items-center justify-between gap-2 px-4 py-3 text-left transition-colors ${
+                      equippedPpe.length < 4
+                        ? 'opacity-70 cursor-not-allowed'
+                        : simStage === 'loto'
+                        ? 'bg-emerald-500/12 dark:bg-emerald-500/15 border-l-2 border-l-emerald-500 cursor-pointer'
+                        : 'hover:bg-slate-100 dark:hover:bg-slate-800/40 cursor-pointer'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p
+                        className={`text-[10px] font-mono font-bold uppercase tracking-wider ${
+                          equippedPpe.length === 4
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {lang === 'uz' ? 'BOSQIÇ 2' : 'ЭТАП 2'}
+                      </p>
+                      <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-50 truncate">
+                        {lang === 'uz'
+                          ? '3D Stanok & LOTO Simulyatsiyasi'
+                          : '3D-станок и LOTO-симуляция'}
+                      </p>
+                    </div>
+                    {equippedPpe.length < 4 ? (
+                      <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 shrink-0">
+                        <Lock className="w-3 h-3" />
+                        <span>{lang === 'uz' ? 'Qulflangan' : 'Закрыто'}</span>
+                      </span>
+                    ) : (
+                      <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35 shrink-0">
+                        {completedStepsCount}/3
+                      </span>
+                    )}
+                  </button>
+                </div>
+
+                {simStage === 'ppe' ? (
+                  <PpeDressingSimulator3D
+                    lang={lang}
+                    theme={theme}
+                    machineName={activeEq.name[lang]}
+                    equipped={equippedPpe}
+                    errorItemId={ppeErrorItemId}
+                    errorVersion={ppeErrorVersion}
+                    feedback={ppeFeedback}
+                    soundEnabled={soundEnabled}
+                    transitioningToStage2={transitioningToStage2}
+                    onAttemptEquip={handleAttemptEquipPpe}
+                    onToggleSound={() => setSoundEnabled((v) => !v)}
+                    onReset={handleResetPpe}
+                    onProceedToStage2={triggerSmoothStage2Transition}
+                  />
+                ) : (
+                  <>
+                {/* Real-Time Interactive Three.js 3D Viewport (Stage 2) */}
                 <MachineSimulator3D
                   equipment={activeEq}
                   mission={activeMission}
@@ -992,6 +1278,8 @@ export function SimulatorModule({
                     </button>
                   </div>
                 </div>
+                  </>
+                )}
               </div>
 
               {/* AI Instructor Free-Text Answer & Q&A Box */}
