@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowRight,
   RotateCcw,
+  Send,
   Upload,
   Volume2,
   VolumeX,
@@ -43,6 +44,7 @@ const HOME_COPY = {
     mute: 'Ovozni öçiriş',
     uploadMp4: 'Lokal .mp4 yuklaş',
     useDrive: 'Google Drive orqali köriş',
+    telegramCta: 'Telegram Botni Sinab Köriş',
     driveTitle: 'Xavfsiz Ustoz demo videosi',
     stepsAria: 'Uç bosqiçli işlaş jarayoni',
     steps: [
@@ -109,6 +111,7 @@ const HOME_COPY = {
     mute: 'Выключить звук',
     uploadMp4: 'Загрузить локальный .mp4',
     useDrive: 'Открыть через Google Drive',
+    telegramCta: 'Попробовать Telegram Bot',
     driveTitle: 'Демо-видео Xavfsiz Ustoz',
     stepsAria: 'Три этапа работы платформы',
     steps: [
@@ -318,36 +321,48 @@ export function HomeModule({
             )}
           </div>
 
-          {/* Discreet Offline / Local MP4 Fallback Control */}
-          <div className="flex items-center justify-end gap-4 px-1 text-xs text-slate-500 dark:text-slate-400">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="video/mp4"
-              aria-label={c.uploadMp4}
-              onChange={handleLocalMp4Select}
-              className="hidden"
-            />
+          {/* Video Action Bar: Telegram Bot CTA + Discreet Local MP4 Fallback */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-xs">
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
-              aria-label={c.uploadMp4}
-              className="inline-flex items-center gap-1.5 hover:text-amber-600 dark:hover:text-amber-400 transition-colors cursor-pointer"
+              onClick={() => onNavigate('telegram')}
+              aria-label={c.telegramCta}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2AABEE]/12 hover:bg-[#2AABEE] text-[#177EB4] dark:text-sky-300 hover:text-white border border-[#2AABEE]/35 hover:border-[#2AABEE] font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Upload className="w-3.5 h-3.5" />
-              <span>{c.uploadMp4}</span>
+              <Send className="w-3.5 h-3.5 shrink-0" />
+              <span>{c.telegramCta}</span>
             </button>
-            {videoMode === 'local' && (
+
+            <div className="flex items-center gap-3 text-slate-500 dark:text-slate-400">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="video/mp4"
+                aria-label={c.uploadMp4}
+                onChange={handleLocalMp4Select}
+                className="hidden"
+              />
               <button
                 type="button"
-                onClick={handleSwitchToDrive}
-                aria-label={c.useDrive}
+                onClick={() => fileInputRef.current?.click()}
+                aria-label={c.uploadMp4}
                 className="inline-flex items-center gap-1.5 hover:text-amber-600 dark:hover:text-amber-400 transition-colors cursor-pointer"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>{c.useDrive}</span>
+                <Upload className="w-3.5 h-3.5" />
+                <span>{c.uploadMp4}</span>
               </button>
-            )}
+              {videoMode === 'local' && (
+                <button
+                  type="button"
+                  onClick={handleSwitchToDrive}
+                  aria-label={c.useDrive}
+                  className="inline-flex items-center gap-1.5 hover:text-amber-600 dark:hover:text-amber-400 transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{c.useDrive}</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </section>

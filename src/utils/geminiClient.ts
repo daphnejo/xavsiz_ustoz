@@ -307,3 +307,252 @@ export async function askSafetyMentorWithGemini(
 
   return evaluateInstructorMessage(message, equipment, lang, PPE_LABELS);
 }
+
+export interface TelegramStructuredCard {
+  title: string;
+  equipment: string;
+  lotoCode: string;
+  steps: string[];
+  ppe: string[];
+  citation: string;
+}
+
+export interface TelegramTraineeReply {
+  intro: string;
+  steps: string[];
+  citation: string;
+}
+
+export interface TelegramEmergencyGrade {
+  score: number;
+  maxScore: 3;
+  summary: string;
+  passedSteps: string[];
+  missedSteps: string[];
+  citation: string;
+}
+
+/**
+ * 4a. Telegram Bot Mode 1 (Usta) — structure master voice note into a Safety Knowledge Card.
+ */
+export async function structureKnowledgeCardWithGemini(
+  noteText: string,
+  lang: Lang
+): Promise<TelegramStructuredCard> {
+  try {
+    const data = await postJson<TelegramStructuredCard>('/api/gemini/telegram', {
+      action: 'structure_card',
+      noteText,
+      lang,
+    });
+    if (data && data.title && Array.isArray(data.steps) && data.steps.length > 0) {
+      return data;
+    }
+  } catch {
+    // Silent fallback when offline/unavailable
+  }
+
+  const lower = noteText.toLowerCase();
+  const isCrusher = lower.includes('maydalagi') || lower.includes('smd') || lower.includes('дробил');
+
+  if (lang === 'ru') {
+    return isCrusher
+      ? {
+          title: 'Расклинка щековой дробилки СМД-110',
+          equipment: 'Щековая дробилка СМД-110',
+          lotoCode: 'LOTO-CR-01',
+          steps: [
+            'Отключить главный рубильник и дождаться полной остановки маховика.',
+            'Установить персональный замок LOTO и бирку «НЕ ВКЛЮЧАТЬ!».',
+            'Проверить нулевую энергию кнопкой «Пуск».',
+            'Извлечь застрявшую руду только длинным ломом или манипулятором.',
+          ],
+          ppe: ['Каска', 'Защитные очки', 'Наушники', 'Перчатки'],
+          citation: 'Инструкция п. 3.4 · ISO 12100',
+        }
+      : {
+          title: 'Безопасный ремонт конвейера №3 (LOTO)',
+          equipment: 'Ленточный конвейер №3 (1200мм)',
+          lotoCode: 'LOTO-CV-03',
+          steps: [
+            'Полностью отключить электропитание на главном щите привода.',
+            'Повесить личный замок LOTO и табличку «НЕ ВКЛЮЧАТЬ — РАБОТАЮТ ЛЮДИ!».',
+            'Выполнить пробный пуск для проверки нулевой энергии.',
+            'Оградить зону ремонта и убедиться в отсутствии персонала у барабана.',
+          ],
+          ppe: ['Каска', 'Защитные очки', 'Диэлектрические перчатки', 'Спецобувь'],
+          citation: 'Инструкция п. 4.2 · ISO 12100',
+        };
+  }
+
+  return isCrusher
+    ? {
+        title: 'SMD-110 jağli maydalagiçni tozalaş (LOTO)',
+        equipment: 'Jağli maydalagiç SMD-110',
+        lotoCode: 'LOTO-CR-01',
+        steps: [
+          'Asosiy rubilnikni öçiring va maxovik töliq töxtaşini kuting.',
+          'Şaxsiy qizil LOTO qulfini va «YOQILMASIN!» belgisini osing.',
+          '«Pusk» tugmasi orqali nol energiyani tekşiring.',
+          'Tiqilgan rudani faqat uzun lom yoki manipulyator bilan oling.',
+        ],
+        ppe: ['Kaska', 'Himoya közoynagi', 'Quloqçin', 'Qölqop'],
+        citation: 'Yöriqnoma 3.4-band · ISO 12100',
+      }
+    : {
+        title: '3-konveyer ta’miridan oldingi LOTO tartibi',
+        equipment: '3-tasmali konveyer (1200mm)',
+        lotoCode: 'LOTO-CV-03',
+        steps: [
+          'Asosiy elektr şitidan konveyer tokini töliq öçiring.',
+          'Şaxsiy LOTO qulfini va «YOQILMASIN — ODAMLAR IŞLAYAPTI!» belgisini osing.',
+          'Sinov tugmasini bosib nol energiya holatini tasdiqlang.',
+          'Ta’mir zonasini tösiq bilan belgilang va xodimlar xavfsizligini tekşiring.',
+        ],
+        ppe: ['Kaska', 'Himoya közoynagi', 'Dielektrik qölqop', 'Temir uçli etik'],
+        citation: 'Yöriqnoma 4.2-band · ISO 12100',
+      };
+}
+
+/**
+ * 4b. Telegram Bot Mode 2 (Stajyor) — grounded step-by-step reply citing master & clause.
+ */
+export async function answerTraineeWithGemini(
+  question: string,
+  lang: Lang,
+  cards: Array<{ number: number; title: string; author: string; citation: string; steps: string[] }>
+): Promise<TelegramTraineeReply> {
+  try {
+    const data = await postJson<TelegramTraineeReply>('/api/gemini/telegram', {
+      action: 'trainee_answer',
+      question,
+      lang,
+      cards,
+    });
+    if (data && data.intro && Array.isArray(data.steps) && data.steps.length > 0) {
+      return data;
+    }
+  } catch {
+    // Silent fallback
+  }
+
+  const matched =
+    cards.find((c) =>
+      question.toLowerCase().includes('konveyer') || question.toLowerCase().includes('конвейер')
+        ? c.title.toLowerCase().includes('konveyer') || c.title.toLowerCase().includes('конвейер')
+        : false
+    ) || cards[0];
+
+  if (lang === 'ru') {
+    return {
+      intro:
+        'Перед началом ремонта конвейера строго выполните 4 шага по проверенной методике:',
+      steps: matched?.steps || [
+        'Отключите питание на главном рубильнике привода.',
+        'Установите персональный замок LOTO и предупреждающую бирку.',
+        'Проверьте отсутствие напряжения (нулевая энергия) пробным пуском.',
+        'Наденьте каску, очки, перчатки и только затем приступайте к осмотру.',
+      ],
+      citation: 'Опыт Рустам ака + Инструкция п. 4.2',
+    };
+  }
+
+  return {
+    intro:
+      'Konveyer ta’mirini boşlaşdan oldin tasdiqlangan qadam-baqadam tartibni bajaring:',
+    steps: matched?.steps || [
+      'Asosiy elektr şitidan konveyer tokini töliq öçiring.',
+      'Şaxsiy LOTO qulfini va «YOQILMASIN!» belgisini osing.',
+      '«Pusk» tugmasi orqali nol energiya borligini tekşiring.',
+      'Kaska, közoynak va dielektrik qölqop kiyib, söng ta’mirga kirişing.',
+    ],
+    citation: 'Rustam aka tajribasi + Yöriqnoma 4.2-band',
+  };
+}
+
+/**
+ * 4c. Telegram Bot Mode 3 (Avariya) — grade free-text emergency drill response (0..3).
+ */
+export async function gradeEmergencyWithGemini(
+  answer: string,
+  lang: Lang,
+  scenario: string
+): Promise<TelegramEmergencyGrade> {
+  try {
+    const data = await postJson<TelegramEmergencyGrade>('/api/gemini/telegram', {
+      action: 'grade_emergency',
+      answer,
+      lang,
+      scenario,
+    });
+    if (data && typeof data.score === 'number' && data.summary) {
+      return {
+        score: Math.max(0, Math.min(3, Math.round(data.score))),
+        maxScore: 3,
+        summary: data.summary,
+        passedSteps: Array.isArray(data.passedSteps) ? data.passedSteps : [],
+        missedSteps: Array.isArray(data.missedSteps) ? data.missedSteps : [],
+        citation: data.citation || (lang === 'ru' ? 'Инструкция п. 7.1' : 'Yöriqnoma 7.1-band'),
+      };
+    }
+  } catch {
+    // Silent fallback
+  }
+
+  const low = answer.toLowerCase();
+  const hasStop =
+    /tros|töxtat|to'xtat|stop|avariya|öçir|o'chir|tok|выключ|стоп|трос|останов|отключ|рубильник/.test(
+      low
+    );
+  const hasEvac =
+    /işçi|ishchi|evaku|odam|uzoql|dispet|ogoh|xabar|рабоч|эваку|люд|диспетч|предупред|сообщ/.test(
+      low
+    );
+  const hasFireOrLoto =
+    /loto|qulf|öt öçir|o't o'chir|ognetush|kukun|yonğin|yong'in|nol|огнетуш|пожар|замок|провер/.test(
+      low
+    );
+
+  const passed: string[] = [];
+  const missed: string[] = [];
+
+  if (lang === 'ru') {
+    (hasStop ? passed : missed).push('Аварийная остановка тросом и отключение питания');
+    (hasEvac ? passed : missed).push('Эвакуация 2 рабочих и доклад диспетчеру');
+    (hasFireOrLoto ? passed : missed).push('Огнетушитель (порошковый/CO₂) и замок LOTO');
+    const score = passed.length;
+    return {
+      score,
+      maxScore: 3,
+      summary:
+        score === 3
+          ? 'Отлично! Все 3 критических действия выполнены в правильном порядке — риск возгорания и травмы исключён.'
+          : score === 2
+          ? 'Хорошая реакция, но пропущен 1 обязательный шаг. Всегда доводите протокол до конца.'
+          : 'Опасный пробел в действиях! При задымлении ролика сначала остановите линию, выведите людей и сообщите диспетчеру.',
+      passedSteps: passed,
+      missedSteps: missed,
+      citation: 'Инструкция п. 7.1 · ППБ НГМК',
+    };
+  }
+
+  (hasStop ? passed : missed).push('Avariya trosi / tugmasi orqali töxtatiş va tokni öçiriş');
+  (hasEvac ? passed : missed).push('2 nafar işçini xavfsiz zonaga çiqariş va dispetçerga xabar beriş');
+  (hasFireOrLoto ? passed : missed).push('Öt öçirgiç (kukunli/CO₂) tayyorlaş va LOTO qulfini osiş');
+  const score = passed.length;
+
+  return {
+    score,
+    maxScore: 3,
+    summary:
+      score === 3
+        ? 'A’lo! Barça 3 ta muhim qadam töğri ketma-ketlikda bajarildi — yonğin va jarohat xavfi bartaraf etildi.'
+        : score === 2
+        ? 'Yaxşi reaksiya, ammo 1 ta majburiy qadam qolib ketdi. Avariya bayonnomasini töliq bajaring.'
+        : 'Xavfli kamçilik! Rolikdan tutun çiqqanda avval liniyani töxtating, işçilarni çiqaring va dispetçerga xabar bering.',
+    passedSteps: passed,
+    missedSteps: missed,
+    citation: 'Yöriqnoma 7.1-band · NGMK YXB',
+  };
+}
+

@@ -324,6 +324,166 @@ async function startServer() {
     }
   });
 
+  // 4. Interactive Telegram Bot AI workflows (Usta, Stajyor, Avariya)
+  app.post('/api/gemini/telegram', async (req: Request, res: Response) => {
+    try {
+      const action = typeof req.body?.action === 'string' ? req.body.action : '';
+      const lang = req.body?.lang === 'ru' ? 'ru' : 'uz';
+      const ai = getGeminiClient();
+
+      if (!ai) {
+        res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+        return;
+      }
+
+      if (action === 'structure_card') {
+        const noteText =
+          typeof req.body?.noteText === 'string' ? req.body.noteText.trim() : '';
+        if (!noteText || noteText.length > 2000) {
+          res.status(400).json({ error: 'Invalid noteText.' });
+          return;
+        }
+
+        const response = await ai.models.generateContent({
+          model: GEMINI_MODEL,
+          contents: `Senior master Rustam aka (25 years experience at NGMK GMZ-2) recorded this voice note:\n"${noteText}"\n\nConvert it into an official structured Safety Knowledge Card.`,
+          config: {
+            systemInstruction:
+              'You are the Xavfsiz Ustoz Telegram Bot AI structuring a veteran mining master’s tacit voice note into a verified Safety Knowledge Card (ISO 12100 / NGMK LOTO). ' +
+              'Extract a concise title, equipment name, LOTO code (e.g. LOTO-CV-03), 3 to 5 clear numbered action steps (without leading numbers), mandatory PPE list (2-4 items), and official instruction citation (e.g. Yöriqnoma 4.2-band / Инструкция п. 4.2). ' +
+              langRule(lang),
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                equipment: { type: Type.STRING },
+                lotoCode: { type: Type.STRING },
+                steps: { type: Type.ARRAY, items: { type: Type.STRING } },
+                ppe: { type: Type.ARRAY, items: { type: Type.STRING } },
+                citation: { type: Type.STRING },
+              },
+              required: ['title', 'equipment', 'lotoCode', 'steps', 'ppe', 'citation'],
+            },
+          },
+        });
+
+        const parsed = JSON.parse((response.text ?? '{}').trim());
+        res.json({
+          title: String(parsed.title || ''),
+          equipment: String(parsed.equipment || '3-konveyer'),
+          lotoCode: String(parsed.lotoCode || 'LOTO-CV-03'),
+          steps: Array.isArray(parsed.steps) ? parsed.steps.map(String).slice(0, 6) : [],
+          ppe: Array.isArray(parsed.ppe) ? parsed.ppe.map(String).slice(0, 5) : [],
+          citation: String(parsed.citation || (lang === 'ru' ? 'Инструкция п. 4.2' : 'Yöriqnoma 4.2-band')),
+        });
+        return;
+      }
+
+      if (action === 'trainee_answer') {
+        const question =
+          typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+        const cards = Array.isArray(req.body?.cards) ? req.body.cards.slice(0, 12) : [];
+        if (!question || question.length > 1000) {
+          res.status(400).json({ error: 'Invalid question.' });
+          return;
+        }
+
+        const kbContext = cards
+          .map(
+            (c: { number?: number; title?: string; author?: string; citation?: string; steps?: string[] }) =>
+              `Card #${c.number}: ${c.title} (Author: ${c.author}, Citation: ${c.citation})\nSteps: ${(c.steps || []).join(' | ')}`
+          )
+          .join('\n\n');
+
+        const response = await ai.models.generateContent({
+          model: GEMINI_MODEL,
+          contents: `Knowledge Base:\n${kbContext}\n\nTrainee Sardor (week 2) asks at the machine:\n"${question}"`,
+          config: {
+            systemInstruction:
+              'You are @xavfsiz_ustoz_bot assisting trainee Sardor at NGMK. Answer concisely step-by-step using ONLY the supplied Knowledge Base. ' +
+              'Return 3-4 short practical steps, a brief opening sentence, and citation string combining the master’s experience and instruction clause (e.g. "Rustam aka tajribasi + Yöriqnoma 4.2-band"). ' +
+              langRule(lang),
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                intro: { type: Type.STRING },
+                steps: { type: Type.ARRAY, items: { type: Type.STRING } },
+                citation: { type: Type.STRING },
+              },
+              required: ['intro', 'steps', 'citation'],
+            },
+          },
+        });
+
+        const parsed = JSON.parse((response.text ?? '{}').trim());
+        res.json({
+          intro: String(parsed.intro || ''),
+          steps: Array.isArray(parsed.steps) ? parsed.steps.map(String).slice(0, 5) : [],
+          citation: String(
+            parsed.citation ||
+              (lang === 'ru'
+                ? 'Опыт мастера Рустам ака + Инструкция п. 4.2'
+                : 'Rustam aka tajribasi + Yöriqnoma 4.2-band')
+          ),
+        });
+        return;
+      }
+
+      if (action === 'grade_emergency') {
+        const answer = typeof req.body?.answer === 'string' ? req.body.answer.trim() : '';
+        const scenario =
+          typeof req.body?.scenario === 'string'
+            ? req.body.scenario.trim()
+            : 'Smoke coming from under conveyor roller, 2 workers nearby.';
+        if (!answer || answer.length > 1500) {
+          res.status(400).json({ error: 'Invalid answer.' });
+          return;
+        }
+
+        const response = await ai.models.generateContent({
+          model: GEMINI_MODEL,
+          contents: `Emergency simulation scenario: "${scenario}"\n\nTrainee response: "${answer}"\n\nGrade strictly against the 3 mandatory criteria:\n1. Emergency stop (tros / avariya tugmasi / elektrni öçiriş)\n2. Alert & evacuate the 2 nearby workers + notify dispatcher\n3. Fire safety / zero-energy & LOTO check before any inspection (no bare hands / no water on live power).`,
+          config: {
+            systemInstruction:
+              'You are @xavfsiz_ustoz_bot grading an NGMK emergency drill response on a 0 to 3 scale ("X/3 töğri"). ' +
+              'Be fair, strict on safety, cite "Yöriqnoma 7.1-band" (or "Инструкция п. 7.1" in Russian), list passedSteps and missedSteps concisely, and write a 2-sentence feedback summary. ' +
+              langRule(lang),
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                score: { type: Type.INTEGER, description: 'Integer 0, 1, 2, or 3.' },
+                summary: { type: Type.STRING },
+                passedSteps: { type: Type.ARRAY, items: { type: Type.STRING } },
+                missedSteps: { type: Type.ARRAY, items: { type: Type.STRING } },
+                citation: { type: Type.STRING },
+              },
+              required: ['score', 'summary', 'passedSteps', 'missedSteps', 'citation'],
+            },
+          },
+        });
+
+        const parsed = JSON.parse((response.text ?? '{}').trim());
+        res.json({
+          score: Math.max(0, Math.min(3, Math.round(Number(parsed.score) || 0))),
+          maxScore: 3,
+          summary: String(parsed.summary || ''),
+          passedSteps: Array.isArray(parsed.passedSteps) ? parsed.passedSteps.map(String).slice(0, 3) : [],
+          missedSteps: Array.isArray(parsed.missedSteps) ? parsed.missedSteps.map(String).slice(0, 3) : [],
+          citation: String(parsed.citation || (lang === 'ru' ? 'Инструкция п. 7.1' : 'Yöriqnoma 7.1-band')),
+        });
+        return;
+      }
+
+      res.status(400).json({ error: 'Unknown telegram action.' });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gemini telegram error';
+      res.status(502).json({ error: message });
+    }
+  });
+
   // Dev: mount Vite middleware. Prod: serve built dist/ SPA.
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');

@@ -7,6 +7,7 @@ import { HomeModule } from './components/HomeModule';
 import { NormalizationModule } from './components/NormalizationModule';
 import { SimulatorModule } from './components/SimulatorModule';
 import { SplashScreen } from './components/SplashScreen';
+import { TelegramBotModule } from './components/TelegramBotModule';
 import { UI_TEXT } from './data/i18n';
 import {
   INITIAL_AUDIT_LOGS,
@@ -422,6 +423,7 @@ Standartlar: ISO 12100, NGMK TB-100.`;
     { id: 'normalization', label: t.nav.normalization },
     { id: 'enterprise', label: t.nav.enterprise },
     { id: 'simulator', label: t.nav.simulator },
+    { id: 'telegram', label: t.nav.telegram },
   ];
 
   return (
@@ -457,10 +459,10 @@ Standartlar: ISO 12100, NGMK TB-100.`;
             <span>{t.brand}</span>
           </button>
 
-          {/* Zone 2: 5 Clean Single-Line Text Navigation Links */}
+          {/* Zone 2: 6 Clean Single-Line Text Navigation Links */}
           <nav
             aria-label={lang === 'uz' ? 'Asosiy navigatsiya' : 'Основная навигация'}
-            className="hidden lg:flex items-center gap-5 xl:gap-6 text-[13px] xl:text-sm font-medium"
+            className="hidden lg:flex items-center gap-3.5 xl:gap-5 text-[12.5px] xl:text-[13.5px] font-medium"
           >
             {navItems.map((item) => {
               const active = activeModule === item.id;
@@ -650,6 +652,40 @@ Standartlar: ISO 12100, NGMK TB-100.`;
             onFocusHandled={handleClearFocusEquipment}
             onEvaluateWorker={handleEvaluateWorker}
             onGoToEnterprise={() => setActiveModule('enterprise')}
+          />
+        )}
+
+        {activeModule === 'telegram' && (
+          <TelegramBotModule
+            lang={lang}
+            onCardConfirmed={(cardNumber, title) => {
+              appendLog(
+                'telegram',
+                { uz: 'Telegram: kartoçka tasdiqlandi', ru: 'Telegram: карточка подтверждена' },
+                `#${cardNumber} · ${title}`,
+                'emerald',
+                'Rustam aka (Bot)'
+              );
+              showToast(
+                lang === 'uz'
+                  ? `Kartoçka #${cardNumber} bilimlar bazasiga qöşildi`
+                  : `Карточка #${cardNumber} добавлена в базу знаний`,
+                'emerald'
+              );
+            }}
+            onEmergencyGraded={(score, maxScore) => {
+              const delta = score === 3 ? 6 : score === 2 ? 2 : -8;
+              const firstWorker = workers[0];
+              if (firstWorker) {
+                handleEvaluateWorker(
+                  firstWorker.id,
+                  'eq_belt_conveyor',
+                  delta,
+                  score >= 2,
+                  `Telegram Bot avariya: ${score}/${maxScore}`
+                );
+              }
+            }}
           />
         )}
       </main>
