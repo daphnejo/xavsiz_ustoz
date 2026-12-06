@@ -3,8 +3,8 @@ import Chart from 'chart.js/auto';
 import {
   AlertTriangle,
   ArrowRight,
+  Award,
   CheckCircle2,
-  Clock,
   Lock,
   MessageSquare,
   RotateCcw,
@@ -13,9 +13,14 @@ import {
   XCircle,
 } from 'lucide-react';
 import { PPE_LABELS, SEVERITY_LABELS, UI_TEXT } from '../data/i18n';
+import {
+  getMissionForEquipment,
+  SIM_3D_UI,
+  type CameraPresetId,
+  type HotspotId,
+} from '../data/missions3d';
 import type {
   ChatMessage,
-  EmergencyOption,
   Equipment,
   Lang,
   Worker,
@@ -23,7 +28,14 @@ import type {
   WorkshopMatch,
 } from '../types';
 import { evaluateInstructorMessage } from '../utils/fuzzyEngine';
+import {
+  playHazardAlarm,
+  playPadlockClick,
+  playPowerDown,
+  playSuccessChime,
+} from '../utils/soundEffects';
 import { EquipmentImage, PpeIcon, WorkerAvatar } from './EquipmentVisual';
+import { MachineSimulator3D } from './MachineSimulator3D';
 
 interface SimulatorModuleProps {
   lang: Lang;
@@ -43,6 +55,13 @@ interface SimulatorModuleProps {
   onGoToEnterprise: () => void;
 }
 
+interface MissionFeedback {
+  tone: 'danger' | 'warning' | 'step' | 'success';
+  title: string;
+  message: string;
+  scoreDelta?: number;
+}
+
 export function SimulatorModule({
   lang,
   theme,
@@ -55,16 +74,35 @@ export function SimulatorModule({
   onGoToEnterprise,
 }: SimulatorModuleProps) {
   const t = UI_TEXT[lang].simulator;
+  const ui3d = SIM_3D_UI[lang];
 
   const [selectedWorkerId, setSelectedWorkerId] = useState<string>(workers[0]?.id || 'w_alisher');
   const [selectedEqId, setSelectedEqId] = useState<string>('');
-  const [selectedOption, setSelectedOption] = useState<EmergencyOption | null>(null);
-  const [timeLeft, setTimeLeft] = useState<number>(30);
+
+  // 3D LOTO Mission state
+  const [powerOff, setPowerOff] = useState(false);
+  const [lotoLocked, setLotoLocked] = useState(false);
+  const [hazardCleared, setHazardCleared] = useState(false);
+  const [mistakes, setMistakes] = useState(0);
+  const [feedback, setFeedback] = useState<MissionFeedback | null>(null);
+  const [flashAlarm, setFlashAlarm] = useState(false);
+  const [shakeVersion, setShakeVersion] = useState(0);
+
+  // Camera & audio dock state
+  const [activePreset, setActivePreset] = useState<CameraPresetId>('overview');
+  const [presetVersion, setPresetVersion] = useState(0);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+
+  // Timer
+  const [timeLeft, setTimeLeft] = useState<number>(90);
   const [timerActive, setTimerActive] = useState<boolean>(true);
+
+  // AI Mentor Chat & Chart.js
   const [chatInput, setChatInput] = useState<string>('');
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
   const [chartMode, setChartMode] = useState<'workshop' | 'worker'>('workshop');
 
+  const flashTimerRef = useRef<number | null>(null);
   const chartCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const chartInstanceRef = useRef<Chart | null>(null);
 
@@ -92,17 +130,30 @@ export function SimulatorModule({
     return equipment.filter((eq) => confirmedIds.has(eq.id));
   }, [workshopMatches, activeWorker.workshopId, equipment]);
 
-  // Keep selectedEqId valid in real time if an item is rejected in Module 3!
+  const resetMissionState = (limitSec = 90) => {
+    setPowerOff(false);
+    setLotoLocked(false);
+    setHazardCleared(false);
+    setMistakes(0);
+    setFeedback(null);
+    setFlashAlarm(false);
+    setActivePreset('overview');
+    setPresetVersion((v) => v + 1);
+    setTimeLeft(limitSec);
+    setTimerActive(true);
+  };
+
+  // Keep selectedEqId valid in real time if an item is rejected in Module 3
   useEffect(() => {
     if (confirmedEquipment.length === 0) {
       setSelectedEqId('');
       return;
     }
     if (!confirmedEquipment.some((e) => e.id === selectedEqId)) {
-      setSelectedEqId(confirmedEquipment[0].id);
-      setSelectedOption(null);
-      setTimeLeft(confirmedEquipment[0].emergencyCase.timeLimitSec);
-      setTimerActive(true);
+      const nextEq = confirmedEquipment[0];
+      const nextMission = getMissionForEquipment(nextEq.id, nextEq.name.uz, nextEq.name.ru);
+      setSelectedEqId(nextEq.id);
+      resetMissionState(nextMission.timeLimitSec);
       setChatHistory([]);
     }
   }, [confirmedEquipment, selectedEqId]);
@@ -112,9 +163,14 @@ export function SimulatorModule({
     [confirmedEquipment, selectedEqId]
   );
 
+  const activeMission = useMemo(() => {
+    if (!activeEq) return null;
+    return getMissionForEquipment(activeEq.id, activeEq.name.uz, activeEq.name.ru);
+  }, [activeEq]);
+
   // Countdown Timer
   useEffect(() => {
-    if (!activeEq || !timerActive || selectedOption) return;
+    if (!activeEq || !timerActive || hazardCleared) return;
     if (timeLeft <= 0) {
       setTimerActive(false);
       return;
@@ -123,34 +179,151 @@ export function SimulatorModule({
       setTimeLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => window.clearInterval(id);
-  }, [activeEq, timerActive, selectedOption, timeLeft]);
+  }, [activeEq, timerActive, hazardCleared, timeLeft]);
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+    };
+  }, []);
+
+  const triggerAlarmFlash = () => {
+    setFlashAlarm(true);
+    setShakeVersion((v) => v + 1);
+    if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = window.setTimeout(() => setFlashAlarm(false), 620);
+  };
 
   const handleSelectEquipment = (eq: Equipment) => {
+    const nextMission = getMissionForEquipment(eq.id, eq.name.uz, eq.name.ru);
     setSelectedEqId(eq.id);
-    setSelectedOption(null);
-    setTimeLeft(eq.emergencyCase.timeLimitSec);
-    setTimerActive(true);
+    resetMissionState(nextMission.timeLimitSec);
     setChatHistory([]);
   };
 
-  const handleRestartCase = () => {
-    if (!activeEq) return;
-    setSelectedOption(null);
-    setTimeLeft(activeEq.emergencyCase.timeLimitSec);
-    setTimerActive(true);
+  const handleSelectPreset = (preset: CameraPresetId) => {
+    setActivePreset(preset);
+    setPresetVersion((v) => v + 1);
   };
 
-  const handleChooseOption = (opt: EmergencyOption) => {
-    if (!activeEq || selectedOption) return;
-    setSelectedOption(opt);
-    setTimerActive(false);
-    onEvaluateWorker(
-      activeWorker.id,
-      activeEq.id,
-      opt.scoreDelta,
-      opt.isCorrect,
-      `${activeWorker.name} → ${activeEq.modelCode} (${opt.scoreDelta >= 0 ? '+' : ''}${opt.scoreDelta})`
-    );
+  const handleRestartCase = () => {
+    if (!activeMission) return;
+    resetMissionState(activeMission.timeLimitSec);
+  };
+
+  // Interactive 3D Hotspot Sequence Evaluator
+  const handleHotspotClick = (id: HotspotId) => {
+    if (!activeEq || !activeMission || hazardCleared) return;
+
+    const workerLabel =
+      lang === 'uz' ? activeWorker.name : activeWorker.nameRu || activeWorker.name;
+
+    if (id === 'power') {
+      if (powerOff) return;
+      setPowerOff(true);
+      playPowerDown(soundEnabled);
+      setFeedback({
+        tone: 'step',
+        title: `${ui3d.stepPrefix} 1/3 · ${ui3d.stepSuccessTitle}`,
+        message: activeMission.hotspots.power.successNote[lang],
+      });
+      return;
+    }
+
+    if (id === 'loto') {
+      if (lotoLocked) return;
+      if (!powerOff) {
+        // Tried to attach LOTO padlock while machine is still energized
+        playHazardAlarm(soundEnabled);
+        triggerAlarmFlash();
+        setMistakes((m) => m + 1);
+        setFeedback({
+          tone: 'warning',
+          title: ui3d.warningAlertTitle,
+          message: activeMission.errors.lotoWhilePowered[lang],
+          scoreDelta: -10,
+        });
+        onEvaluateWorker(
+          activeWorker.id,
+          activeEq.id,
+          -10,
+          false,
+          `${workerLabel} (3D LOTO) → ${activeEq.modelCode} (-10)`
+        );
+        return;
+      }
+
+      setLotoLocked(true);
+      playPadlockClick(soundEnabled);
+      setFeedback({
+        tone: 'step',
+        title: `${ui3d.stepPrefix} 2/3 · ${ui3d.stepSuccessTitle}`,
+        message: activeMission.hotspots.loto.successNote[lang],
+      });
+      return;
+    }
+
+    if (id === 'hazard') {
+      if (!powerOff) {
+        // Critical lethal mistake: reached into moving energized chamber!
+        playHazardAlarm(soundEnabled);
+        triggerAlarmFlash();
+        setMistakes((m) => m + 1);
+        setFeedback({
+          tone: 'danger',
+          title: ui3d.dangerAlertTitle,
+          message: activeMission.errors.hazardWhilePowered[lang],
+          scoreDelta: -20,
+        });
+        onEvaluateWorker(
+          activeWorker.id,
+          activeEq.id,
+          -20,
+          false,
+          `${workerLabel} (3D XAVF!) → ${activeEq.modelCode} (-20)`
+        );
+        return;
+      }
+
+      if (!lotoLocked) {
+        // Critical mistake: power OFF but forgot personal red LOTO padlock
+        playHazardAlarm(soundEnabled);
+        triggerAlarmFlash();
+        setMistakes((m) => m + 1);
+        setFeedback({
+          tone: 'danger',
+          title: ui3d.dangerAlertTitle,
+          message: activeMission.errors.hazardWithoutLoto[lang],
+          scoreDelta: -20,
+        });
+        onEvaluateWorker(
+          activeWorker.id,
+          activeEq.id,
+          -20,
+          false,
+          `${workerLabel} (LOTO yöq!) → ${activeEq.modelCode} (-20)`
+        );
+        return;
+      }
+
+      // Safe 3-step completion!
+      setHazardCleared(true);
+      setTimerActive(false);
+      playSuccessChime(soundEnabled);
+      setFeedback({
+        tone: 'success',
+        title: activeMission.completionTitle[lang],
+        message: activeMission.completionMessage[lang],
+        scoreDelta: 25,
+      });
+      onEvaluateWorker(
+        activeWorker.id,
+        activeEq.id,
+        25,
+        true,
+        `${workerLabel} (3D LOTO ✓) → ${activeEq.modelCode} (+25)`
+      );
+    }
   };
 
   const handleSendChat = (textOverride?: string) => {
@@ -324,13 +497,15 @@ export function SimulatorModule({
     };
   }, [equipment, workshops, workers, activeWorker, chartMode, lang, theme, t.chartLegendReadiness]);
 
+  const completedStepsCount = (powerOff ? 1 : 0) + (lotoLocked ? 1 : 0) + (hazardCleared ? 1 : 0);
+
   return (
     <section className="space-y-8">
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-6">
         <div className="space-y-1.5">
           <p className="text-xs font-mono text-amber-600 dark:text-amber-400 tracking-wide">
-            {t.kicker}
+            {t.kicker} · {ui3d.missionBadge}
           </p>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
             {t.title}
@@ -418,7 +593,7 @@ export function SimulatorModule({
         </div>
       </div>
 
-      {/* Main Simulator Workspace */}
+      {/* Main 3D Simulator Workspace */}
       {confirmedEquipment.length === 0 ? (
         <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl py-16 px-6 text-center space-y-4 shadow-xs dark:shadow-none">
           <ShieldAlert className="w-10 h-10 text-amber-600 dark:text-amber-400 mx-auto" />
@@ -527,62 +702,229 @@ export function SimulatorModule({
             </div>
           </div>
 
-          {/* Right Column: Interactive Emergency Case + AI Instructor Chat */}
-          {activeEq && (
+          {/* Right Column: Interactive 3D Machine Safety Simulator + AI Mentor Chat */}
+          {activeEq && activeMission && (
             <div className="xl:col-span-8 space-y-6">
               <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-xs dark:shadow-none">
-                {/* Scenario Hero Photo (always dark scrim for crisp light overlay text) */}
-                <div className="relative h-52 sm:h-60 bg-slate-950">
-                  <EquipmentImage
-                    equipment={activeEq}
-                    alt={activeEq.name[lang]}
-                    cadLabel={UI_TEXT[lang].cadLabel}
-                    className="h-full w-full object-cover"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#0B1120]/95 via-[#0B1120]/55 to-transparent" />
+                {/* Real-Time Interactive Three.js 3D Viewport */}
+                <MachineSimulator3D
+                  equipment={activeEq}
+                  mission={activeMission}
+                  lang={lang}
+                  theme={theme}
+                  powerOff={powerOff}
+                  lotoLocked={lotoLocked}
+                  hazardCleared={hazardCleared}
+                  timeLeft={timeLeft}
+                  timerLabel={t.timerLabel}
+                  soundEnabled={soundEnabled}
+                  activePreset={activePreset}
+                  presetVersion={presetVersion}
+                  flashAlarm={flashAlarm}
+                  shakeVersion={shakeVersion}
+                  cadLabel={UI_TEXT[lang].cadLabel}
+                  onHotspotClick={handleHotspotClick}
+                  onSelectPreset={handleSelectPreset}
+                  onToggleSound={() => setSoundEnabled((v) => !v)}
+                  onReset={handleRestartCase}
+                />
 
-                  {/* Timer Bar Overlay */}
-                  <div className="absolute top-4 right-4 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0B1120]/90 border border-slate-700 font-mono tabular-nums text-xs">
-                    <Clock
-                      className={`w-3.5 h-3.5 ${
-                        timeLeft <= 10 ? 'text-rose-400' : 'text-amber-400'
-                      }`}
-                    />
-                    <span className="text-slate-300">{t.timerLabel}:</span>
-                    <span
-                      className={`font-bold text-sm ${
-                        timeLeft <= 10 ? 'text-rose-400' : 'text-white'
-                      }`}
-                    >
-                      00:{String(timeLeft).padStart(2, '0')}
-                    </span>
-                  </div>
-
-                  <div className="absolute bottom-4 left-5 right-5 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-rose-400 font-medium">
-                      <ShieldAlert className="w-3.5 h-3.5" />
-                      <span>{activeEq.emergencyCase.hazardCategory[lang]}</span>
-                      <span aria-hidden="true" className="text-slate-400">·</span>
-                      <span className="font-mono text-slate-200">
-                        {activeEq.emergencyCase.referenceStandard}
-                      </span>
+                {/* Mission Objective, 3-Step Interactive Checklist & AI Mentor Feedback */}
+                <div className="p-5 sm:p-6 space-y-5 border-t border-slate-200 dark:border-slate-800">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-slate-500 dark:text-slate-400">
+                        <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                          {completedStepsCount}/3
+                        </span>
+                        <span aria-hidden="true" className="text-slate-400 dark:text-slate-600">·</span>
+                        <span>{activeMission.referenceStandard}</span>
+                        {mistakes > 0 && (
+                          <>
+                            <span aria-hidden="true" className="text-slate-400 dark:text-slate-600">·</span>
+                            <span className="text-rose-600 dark:text-rose-400">
+                              {ui3d.mistakesLabel}: {mistakes}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <h2 className="text-lg font-bold text-slate-900 dark:text-slate-50">
+                        {activeMission.title[lang]}
+                      </h2>
                     </div>
-                    <h2 className="text-lg sm:text-xl font-bold text-white">
-                      {activeEq.emergencyCase.title[lang]}
-                    </h2>
-                  </div>
-                </div>
 
-                {/* Scenario Text & PPE reminder */}
-                <div className="p-5 sm:p-6 space-y-5">
-                  <p className="text-sm sm:text-[15px] text-slate-800 dark:text-slate-200 leading-relaxed">
-                    {activeEq.emergencyCase.scenario[lang]}
+                    {hazardCleared && (
+                      <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-400/60 dark:border-emerald-500/40 text-emerald-700 dark:text-emerald-300 text-xs font-mono font-semibold">
+                        <Award className="w-4 h-4" />
+                        <span>{ui3d.missionCompleteBadge}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
+                    {activeMission.objective[lang]}
                   </p>
 
-                  <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-400 pb-4 border-b border-slate-200 dark:border-slate-800">
+                  {/* 3-Step LOTO Sequence Tracker (click any step to guide camera directly to hotspot) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {(
+                      [
+                        {
+                          id: 'power' as const,
+                          done: powerOff,
+                          next: !powerOff,
+                          preset: 'loto' as const,
+                        },
+                        {
+                          id: 'loto' as const,
+                          done: lotoLocked,
+                          next: powerOff && !lotoLocked,
+                          preset: 'loto' as const,
+                        },
+                        {
+                          id: 'hazard' as const,
+                          done: hazardCleared,
+                          next: powerOff && lotoLocked && !hazardCleared,
+                          preset: 'hazard' as const,
+                        },
+                      ] as const
+                    ).map((s) => {
+                      const cfg = activeMission.hotspots[s.id];
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => handleSelectPreset(s.preset)}
+                          title={ui3d.clickToInspect}
+                          className={`p-3.5 rounded-lg border text-left transition-colors cursor-pointer space-y-1 ${
+                            s.done
+                              ? 'bg-emerald-50 dark:bg-emerald-500/[0.08] border-emerald-400/70 dark:border-emerald-500/45'
+                              : s.next
+                              ? 'bg-amber-50 dark:bg-amber-500/[0.08] border-amber-400 dark:border-amber-500/60'
+                              : 'bg-slate-50 dark:bg-[#0B1120]/60 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                            <span
+                              className={
+                                s.done
+                                  ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                                  : s.next
+                                  ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                                  : 'text-slate-500'
+                              }
+                            >
+                              {ui3d.stepPrefix} {cfg.stepNumber}
+                            </span>
+                            {s.done ? (
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                            ) : (
+                              <span
+                                className={`text-[10px] ${
+                                  s.next
+                                    ? 'text-amber-700 dark:text-amber-400'
+                                    : 'text-slate-400 dark:text-slate-500'
+                                }`}
+                              >
+                                {s.next ? ui3d.activeTarget : ui3d.lockedStep}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 leading-snug">
+                            {s.done ? cfg.doneLabel[lang] : cfg.shortStep[lang]}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Time Up Banner */}
+                  {timeLeft === 0 && !hazardCleared && (
+                    <div className="p-3.5 rounded-lg bg-rose-50 dark:bg-rose-500/10 border border-rose-300 dark:border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-3">
+                      <span>{t.timeUp}</span>
+                      <button
+                        type="button"
+                        onClick={handleRestartCase}
+                        className="font-semibold underline cursor-pointer"
+                      >
+                        {ui3d.replayMission}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* AI Mentor Live Consequence / Feedback Banner */}
+                  {feedback && (
+                    <div
+                      className={`p-4 rounded-lg border space-y-1.5 ${
+                        feedback.tone === 'danger'
+                          ? 'bg-rose-50 dark:bg-rose-500/10 border-rose-400 dark:border-rose-500/50'
+                          : feedback.tone === 'warning'
+                          ? 'bg-amber-50 dark:bg-amber-500/10 border-amber-400 dark:border-amber-500/45'
+                          : feedback.tone === 'success'
+                          ? 'bg-emerald-50 dark:bg-emerald-500/10 border-emerald-400 dark:border-emerald-500/50'
+                          : 'bg-sky-50 dark:bg-sky-500/[0.08] border-sky-300 dark:border-sky-500/40'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
+                        <span
+                          className={`inline-flex items-center gap-1.5 ${
+                            feedback.tone === 'danger'
+                              ? 'text-rose-700 dark:text-rose-400'
+                              : feedback.tone === 'warning'
+                              ? 'text-amber-800 dark:text-amber-300'
+                              : feedback.tone === 'success'
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-sky-700 dark:text-sky-300'
+                          }`}
+                        >
+                          {feedback.tone === 'danger' ? (
+                            <XCircle className="w-4 h-4 shrink-0" />
+                          ) : feedback.tone === 'warning' ? (
+                            <AlertTriangle className="w-4 h-4 shrink-0" />
+                          ) : (
+                            <CheckCircle2 className="w-4 h-4 shrink-0" />
+                          )}
+                          <span>{feedback.title}</span>
+                        </span>
+
+                        {feedback.scoreDelta !== undefined && (
+                          <span
+                            className={`font-mono tabular-nums font-bold ${
+                              feedback.scoreDelta > 0
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-rose-700 dark:text-rose-400'
+                            }`}
+                          >
+                            {feedback.scoreDelta > 0 ? `+${feedback.scoreDelta}` : feedback.scoreDelta}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed">
+                        {feedback.message}
+                      </p>
+                      {feedback.tone === 'success' && (
+                        <div className="pt-2">
+                          <button
+                            type="button"
+                            onClick={handleRestartCase}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>{ui3d.replayMission}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Required PPE Footer Strip */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-400 pt-3 border-t border-slate-200 dark:border-slate-800">
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
                       {activeEq.ppe.map((p) => (
-                        <span key={p} className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-300">
+                        <span
+                          key={p}
+                          className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-300"
+                        >
                           <PpeIcon type={p} className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                           {PPE_LABELS[p][lang]}
                         </span>
@@ -597,113 +939,6 @@ export function SimulatorModule({
                       <span>{t.restartCase}</span>
                     </button>
                   </div>
-
-                  {timeLeft === 0 && !selectedOption && (
-                    <div className="p-3.5 rounded-lg bg-rose-50 dark:bg-rose-500/10 border border-rose-300 dark:border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-3">
-                      <span>{t.timeUp}</span>
-                      <button
-                        type="button"
-                        onClick={handleRestartCase}
-                        className="font-semibold underline cursor-pointer"
-                      >
-                        {t.restartCase}
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Choice Cards */}
-                  <div className="space-y-2.5">
-                    <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
-                      {t.chooseAction}
-                    </p>
-                    {activeEq.emergencyCase.options.map((opt, idx) => {
-                      const letter = String.fromCharCode(65 + idx);
-                      const isPicked = selectedOption?.id === opt.id;
-                      const showResult = Boolean(selectedOption);
-
-                      let borderStyle =
-                        'border-slate-200 dark:border-slate-800 hover:border-slate-400 dark:hover:border-slate-600 bg-slate-50 dark:bg-[#0B1120]/60';
-                      if (showResult) {
-                        if (opt.isCorrect) {
-                          borderStyle =
-                            'border-emerald-500 dark:border-emerald-500/60 bg-emerald-50 dark:bg-emerald-500/[0.08]';
-                        } else if (isPicked) {
-                          borderStyle =
-                            'border-rose-500 dark:border-rose-500/60 bg-rose-50 dark:bg-rose-500/[0.08]';
-                        } else {
-                          borderStyle =
-                            'border-slate-200/70 dark:border-slate-800/60 bg-slate-50/50 dark:bg-[#0B1120]/30 opacity-60';
-                        }
-                      }
-
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          disabled={Boolean(selectedOption)}
-                          onClick={() => handleChooseOption(opt)}
-                          className={`w-full p-4 rounded-lg border text-left flex items-start gap-3 transition-colors ${borderStyle} ${
-                            selectedOption ? 'cursor-default' : 'cursor-pointer'
-                          }`}
-                        >
-                          <span className="font-mono text-xs font-bold text-amber-600 dark:text-amber-400 mt-0.5 shrink-0 w-5">
-                            {letter}.
-                          </span>
-                          <span className="text-sm text-slate-900 dark:text-slate-100 leading-relaxed flex-1">
-                            {opt.text[lang]}
-                          </span>
-                          {showResult && opt.isCorrect && (
-                            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                          )}
-                          {showResult && isPicked && !opt.isCorrect && (
-                            <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Detailed Safety Feedback */}
-                  {selectedOption && (
-                    <div
-                      className={`p-4 rounded-lg border space-y-1.5 ${
-                        selectedOption.isCorrect
-                          ? 'bg-emerald-50 dark:bg-emerald-500/[0.07] border-emerald-300 dark:border-emerald-500/35'
-                          : 'bg-rose-50 dark:bg-rose-500/[0.07] border-rose-300 dark:border-rose-500/35'
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold">
-                        <span
-                          className={
-                            selectedOption.isCorrect
-                              ? 'text-emerald-700 dark:text-emerald-400'
-                              : 'text-rose-700 dark:text-rose-400'
-                          }
-                        >
-                          {selectedOption.isCorrect ? t.verdictSafe : t.verdictUnsafe}
-                        </span>
-                        <span className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
-                          {t.scoreChange}:{' '}
-                          <span
-                            className={
-                              selectedOption.scoreDelta >= 0
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : 'text-rose-600 dark:text-rose-400'
-                            }
-                          >
-                            {selectedOption.scoreDelta >= 0 ? '+' : ''}
-                            {selectedOption.scoreDelta}
-                          </span>
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
-                        {selectedOption.feedback[lang]}
-                      </p>
-                      <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400 pt-1">
-                        {activeEq.emergencyCase.referenceStandard}
-                      </p>
-                    </div>
-                  )}
                 </div>
               </div>
 
