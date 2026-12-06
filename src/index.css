@@ -70,6 +70,52 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Blueprint technical grid for the Home Page hero */
+@keyframes blueprint-drift {
+  0% {
+    background-position: 0 0, 0 0;
+  }
+  100% {
+    background-position: 48px 48px, 48px 48px;
+  }
+}
+
+@keyframes slow-gear-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.hero-blueprint-grid {
+  background-image:
+    linear-gradient(to right, rgba(15, 23, 42, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.055) 1px, transparent 1px);
+  background-size: 48px 48px;
+  animation: blueprint-drift 28s linear infinite;
+}
+
+.dark .hero-blueprint-grid {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.animate-gear-slow {
+  animation: slow-gear-spin 22s linear infinite;
+}
+
+.animate-gear-reverse {
+  animation: slow-gear-spin 16s linear infinite reverse;
+}
+
+.splash-radar-spin {
+  animation: slow-gear-spin 2.4s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

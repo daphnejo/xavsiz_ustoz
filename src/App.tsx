@@ -6,6 +6,7 @@ import { EnterpriseModule } from './components/EnterpriseModule';
 import { HomeModule } from './components/HomeModule';
 import { NormalizationModule } from './components/NormalizationModule';
 import { SimulatorModule } from './components/SimulatorModule';
+import { SplashScreen } from './components/SplashScreen';
 import { UI_TEXT } from './data/i18n';
 import {
   INITIAL_AUDIT_LOGS,
@@ -42,6 +43,7 @@ export default function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [activeModule, setActiveModule] = useState<ModuleId>('home');
   const [focusWorkshopId, setFocusWorkshopId] = useState<string | null>(null);
+  const [showSplash, setShowSplash] = useState(true);
 
   // Shared Live Reactive State across all 4 modules
   const [equipment, setEquipment] = useState<Equipment[]>(INITIAL_EQUIPMENT);
@@ -358,6 +360,19 @@ Standartlar: ISO 12100, NGMK TB-100.`;
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-150">
+      {/* First-Load Cinematic Preloader Overlay */}
+      {showSplash && (
+        <SplashScreen lang={lang} onComplete={() => setShowSplash(false)} />
+      )}
+
+      {/* Accessibility Skip Link */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:rounded-lg focus:bg-amber-500 focus:text-slate-950 focus:font-semibold focus:text-xs"
+      >
+        {lang === 'uz' ? 'Asosiy mazmunga ötiş' : 'Перейти к основному содержимому'}
+      </a>
+
       {/* Clean 3-Zone Sticky Top Bar */}
       <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#0B1120]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/90 transition-colors duration-150">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3 lg:gap-6">
@@ -365,6 +380,11 @@ Standartlar: ISO 12100, NGMK TB-100.`;
           <button
             type="button"
             onClick={() => navigateTo('home')}
+            aria-label={
+              lang === 'uz'
+                ? 'Xavfsiz Ustoz — Boş sahifaga qaytiş'
+                : 'Xavfsiz Ustoz — На главную страницу'
+            }
             className="inline-flex items-center gap-2.5 font-display text-base sm:text-[17px] font-extrabold tracking-tight uppercase text-slate-900 dark:text-slate-50 hover:text-amber-600 dark:hover:text-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <BrandLogo size={32} />
@@ -373,7 +393,7 @@ Standartlar: ISO 12100, NGMK TB-100.`;
 
           {/* Zone 2: 5 Clean Single-Line Text Navigation Links */}
           <nav
-            aria-label="Primary"
+            aria-label={lang === 'uz' ? 'Asosiy navigatsiya' : 'Основная навигация'}
             className="hidden lg:flex items-center gap-5 xl:gap-6 text-[13px] xl:text-sm font-medium"
           >
             {navItems.map((item) => {
@@ -382,7 +402,9 @@ Standartlar: ISO 12100, NGMK TB-100.`;
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActiveModule(item.id)}
+                  onClick={() => navigateTo(item.id)}
+                  aria-current={active ? 'page' : undefined}
+                  aria-label={item.label}
                   className={`relative py-5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
                       ? 'text-amber-600 dark:text-amber-400'
@@ -438,6 +460,8 @@ Standartlar: ISO 12100, NGMK TB-100.`;
               <button
                 type="button"
                 onClick={() => setLang('uz')}
+                aria-pressed={lang === 'uz'}
+                aria-label="Özbek tiliga ötiş"
                 className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   lang === 'uz'
                     ? 'bg-amber-500 text-slate-950'
@@ -449,6 +473,8 @@ Standartlar: ISO 12100, NGMK TB-100.`;
               <button
                 type="button"
                 onClick={() => setLang('ru')}
+                aria-pressed={lang === 'ru'}
+                aria-label="Переключить на русский язык"
                 className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   lang === 'ru'
                     ? 'bg-amber-500 text-slate-950'
@@ -463,7 +489,7 @@ Standartlar: ISO 12100, NGMK TB-100.`;
 
         {/* Compact Mobile / Tablet Navigation Row */}
         <nav
-          aria-label="Mobile"
+          aria-label={lang === 'uz' ? 'Mobil navigatsiya' : 'Мобильная навигация'}
           className="lg:hidden border-t border-slate-200 dark:border-slate-800/80 px-3 flex items-center gap-1 overflow-x-auto"
         >
           {navItems.map((item) => {
@@ -473,6 +499,8 @@ Standartlar: ISO 12100, NGMK TB-100.`;
                 key={item.id}
                 type="button"
                 onClick={() => navigateTo(item.id)}
+                aria-current={active ? 'page' : undefined}
+                aria-label={item.label}
                 className={`px-3 py-2.5 text-xs font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
                   active
                     ? 'border-amber-600 dark:border-amber-400 text-amber-600 dark:text-amber-400'
@@ -487,7 +515,7 @@ Standartlar: ISO 12100, NGMK TB-100.`;
       </header>
 
       {/* Main Content Viewport */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10">
+      <main id="main-content" className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10">
         {activeModule === 'home' && (
           <HomeModule
             lang={lang}
@@ -561,6 +589,11 @@ Standartlar: ISO 12100, NGMK TB-100.`;
             <button
               type="button"
               onClick={() => navigateTo('home')}
+              aria-label={
+                lang === 'uz'
+                  ? 'Xavfsiz Ustoz — Boş sahifaga qaytiş'
+                  : 'Xavfsiz Ustoz — На главную страницу'
+              }
               className="inline-flex items-center gap-2 font-display font-bold uppercase tracking-tight text-slate-800 dark:text-slate-200 hover:text-amber-600 dark:hover:text-amber-400 transition-colors cursor-pointer"
             >
               <BrandLogo size={24} />
