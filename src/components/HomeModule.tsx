@@ -14,6 +14,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type { Lang, ModuleId } from '../types';
+import { BrandLogo } from './BrandLogo';
 
 const DRIVE_EMBED_URL =
   'https://drive.google.com/file/d/1MUV1pjwGexjXo-eHolBAWAxoWS7Q_0yQ/preview?autoplay=1&mute=1';
@@ -262,9 +263,17 @@ export function HomeModule({
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center pt-1 sm:pt-3">
         {/* Left: Mission Copy & Primary CTAs */}
         <div className="lg:col-span-5 space-y-6">
-          <p className="text-xs font-mono font-medium tracking-wide text-amber-600 dark:text-amber-400">
-            {c.kicker}
-          </p>
+          <div className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 shadow-xs dark:shadow-none">
+            <BrandLogo size={26} />
+            <div className="leading-tight">
+              <span className="block font-display text-[11px] font-extrabold tracking-wider uppercase text-slate-900 dark:text-slate-50">
+                XAVFSIZ USTOZ
+              </span>
+              <span className="block text-[10px] font-mono text-amber-600 dark:text-amber-400">
+                {c.kicker}
+              </span>
+            </div>
+          </div>
 
           <h1
             className="font-display font-bold tracking-tight text-slate-900 dark:text-slate-50 leading-[1.12]"

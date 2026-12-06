@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Moon, ShieldAlert, Sun } from 'lucide-react';
+import { BrandLogo } from './components/BrandLogo';
 import { CatalogModule } from './components/CatalogModule';
 import { EnterpriseModule } from './components/EnterpriseModule';
 import { HomeModule } from './components/HomeModule';
@@ -360,13 +361,14 @@ Standartlar: ISO 12100, NGMK TB-100.`;
       {/* Clean 3-Zone Sticky Top Bar */}
       <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#0B1120]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/90 transition-colors duration-150">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3 lg:gap-6">
-          {/* Zone 1: Single-line Brand Wordmark */}
+          {/* Zone 1: Custom Inline SVG Brand Logo + Wordmark */}
           <button
             type="button"
             onClick={() => navigateTo('home')}
-            className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-50 hover:text-amber-600 dark:hover:text-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2.5 font-display text-base sm:text-[17px] font-extrabold tracking-tight uppercase text-slate-900 dark:text-slate-50 hover:text-amber-600 dark:hover:text-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {t.brand}
+            <BrandLogo size={32} />
+            <span>{t.brand}</span>
           </button>
 
           {/* Zone 2: 5 Clean Single-Line Text Navigation Links */}
@@ -552,12 +554,23 @@ Standartlar: ISO 12100, NGMK TB-100.`;
         )}
       </main>
 
-      {/* Quiet Minimal Footer */}
+      {/* Quiet Minimal Footer with Brand Logo */}
       <footer className="border-t border-slate-200 dark:border-slate-800/80 py-6 mt-auto">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs text-slate-500">
-          <span>
-            {t.footer.enterprise} · {t.footer.team}
-          </span>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => navigateTo('home')}
+              className="inline-flex items-center gap-2 font-display font-bold uppercase tracking-tight text-slate-800 dark:text-slate-200 hover:text-amber-600 dark:hover:text-amber-400 transition-colors cursor-pointer"
+            >
+              <BrandLogo size={24} />
+              <span>{t.brand}</span>
+            </button>
+            <span aria-hidden="true" className="text-slate-400 dark:text-slate-700">·</span>
+            <span>
+              {t.footer.enterprise} · {t.footer.team}
+            </span>
+          </div>
           <span className="font-mono text-[11px]">{t.footer.standards}</span>
         </div>
       </footer>
