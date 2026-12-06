@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Moon, ShieldAlert, Sun } from 'lucide-react';
 import { CatalogModule } from './components/CatalogModule';
 import { EnterpriseModule } from './components/EnterpriseModule';
+import { HomeModule } from './components/HomeModule';
 import { NormalizationModule } from './components/NormalizationModule';
 import { SimulatorModule } from './components/SimulatorModule';
 import { UI_TEXT } from './data/i18n';
@@ -38,7 +39,7 @@ function nowTimeStr(): string {
 export default function App() {
   const [lang, setLang] = useState<Lang>('uz');
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-  const [activeModule, setActiveModule] = useState<ModuleId>('catalog');
+  const [activeModule, setActiveModule] = useState<ModuleId>('home');
   const [focusWorkshopId, setFocusWorkshopId] = useState<string | null>(null);
 
   // Shared Live Reactive State across all 4 modules
@@ -327,7 +328,27 @@ Standartlar: ISO 12100, NGMK TB-100.`;
     [appendLog, lang, showToast]
   );
 
+  const navigateTo = useCallback((target: ModuleId) => {
+    setActiveModule(target);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const approvedNormCount = normalizationQueue.filter(
+    (r) => r.status === 'approved' || r.status === 'auto_linked'
+  ).length;
+  const confirmedMatchesCount = workshopMatches.filter(
+    (m) => m.decision === 'confirmed'
+  ).length;
+  const pendingMatchesCount = workshopMatches.filter(
+    (m) => m.decision === 'pending'
+  ).length;
+  const avgSafetyScore =
+    workers.length > 0
+      ? Math.round(workers.reduce((acc, w) => acc + w.safetyScore, 0) / workers.length)
+      : 0;
+
   const navItems: { id: ModuleId; label: string }[] = [
+    { id: 'home', label: t.nav.home },
     { id: 'catalog', label: t.nav.catalog },
     { id: 'normalization', label: t.nav.normalization },
     { id: 'enterprise', label: t.nav.enterprise },
@@ -338,20 +359,20 @@ Standartlar: ISO 12100, NGMK TB-100.`;
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-150">
       {/* Clean 3-Zone Sticky Top Bar */}
       <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#0B1120]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/90 transition-colors duration-150">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3 lg:gap-6">
           {/* Zone 1: Single-line Brand Wordmark */}
           <button
             type="button"
-            onClick={() => setActiveModule('catalog')}
+            onClick={() => navigateTo('home')}
             className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-50 hover:text-amber-600 dark:hover:text-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {t.brand}
           </button>
 
-          {/* Zone 2: 4 Clean Single-Line Text Navigation Links */}
+          {/* Zone 2: 5 Clean Single-Line Text Navigation Links */}
           <nav
             aria-label="Primary"
-            className="hidden md:flex items-center gap-7 text-sm font-medium"
+            className="hidden lg:flex items-center gap-5 xl:gap-6 text-[13px] xl:text-sm font-medium"
           >
             {navItems.map((item) => {
               const active = activeModule === item.id;
@@ -438,10 +459,10 @@ Standartlar: ISO 12100, NGMK TB-100.`;
           </div>
         </div>
 
-        {/* Compact Mobile Navigation Row */}
+        {/* Compact Mobile / Tablet Navigation Row */}
         <nav
           aria-label="Mobile"
-          className="md:hidden border-t border-slate-200 dark:border-slate-800/80 px-3 flex items-center gap-1 overflow-x-auto"
+          className="lg:hidden border-t border-slate-200 dark:border-slate-800/80 px-3 flex items-center gap-1 overflow-x-auto"
         >
           {navItems.map((item) => {
             const active = activeModule === item.id;
@@ -449,7 +470,7 @@ Standartlar: ISO 12100, NGMK TB-100.`;
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveModule(item.id)}
+                onClick={() => navigateTo(item.id)}
                 className={`px-3 py-2.5 text-xs font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
                   active
                     ? 'border-amber-600 dark:border-amber-400 text-amber-600 dark:text-amber-400'
@@ -465,6 +486,20 @@ Standartlar: ISO 12100, NGMK TB-100.`;
 
       {/* Main Content Viewport */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10">
+        {activeModule === 'home' && (
+          <HomeModule
+            lang={lang}
+            equipmentCount={equipment.length}
+            normalizedCount={normalizationQueue.length}
+            approvedNormCount={approvedNormCount}
+            confirmedMatchesCount={confirmedMatchesCount}
+            pendingMatchesCount={pendingMatchesCount}
+            workersCount={workers.length}
+            avgSafetyScore={avgSafetyScore}
+            onNavigate={navigateTo}
+          />
+        )}
+
         {activeModule === 'catalog' && (
           <CatalogModule
             lang={lang}

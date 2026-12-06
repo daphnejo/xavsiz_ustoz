@@ -21,6 +21,7 @@ export const UI_TEXT: Record<Lang, {
   brand: string;
   cadLabel: string;
   nav: {
+    home: string;
     catalog: string;
     normalization: string;
     enterprise: string;
@@ -212,10 +213,11 @@ export const UI_TEXT: Record<Lang, {
     brand: 'Xavfsiz Ustoz',
     cadLabel: 'TEXNIK ÇIZMA',
     nav: {
+      home: 'Boş Sahifa',
       catalog: 'Uskuna Atlasi',
-      normalization: 'Normalizatsiya',
+      normalization: 'Inventar Normalizatsiya',
       enterprise: 'Korxona Moslaş',
-      simulator: 'AI Simulyator',
+      simulator: '3D Xavfsiz Ustoz',
     },
     catalog: {
       title: 'Uskuna Atlasi',
@@ -403,10 +405,11 @@ export const UI_TEXT: Record<Lang, {
     brand: 'Xavfsiz Ustoz',
     cadLabel: 'CAD ЧЕРТЁЖ',
     nav: {
+      home: 'Главная',
       catalog: 'Атлас оборудования',
       normalization: 'Нормализация',
-      enterprise: 'Профиль завода',
-      simulator: 'AI-Симулятор',
+      enterprise: 'Подбор для цехов',
+      simulator: '3D Наставник ТБ',
     },
     catalog: {
       title: 'Атлас оборудования',
