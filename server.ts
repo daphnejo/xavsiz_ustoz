@@ -324,13 +324,23 @@ async function startServer() {
     }
   });
 
-  // 4. Interactive Telegram Bot AI workflows (Usta, Stajyor, Avariya)
+  // 4. Interactive Telegram Bot AI workflows (Usta, Stajyor, Avariya, Usta Onlayn)
   app.post('/api/gemini/telegram', async (req: Request, res: Response) => {
     try {
       const action = typeof req.body?.action === 'string' ? req.body.action : '';
       const lang = req.body?.lang === 'ru' ? 'ru' : 'uz';
-      const ai = getGeminiClient();
+      const rawHistory: unknown[] = Array.isArray(req.body?.history)
+        ? req.body.history.slice(-10)
+        : [];
+      const historyBlock = rawHistory
+        .filter(
+          (m: unknown): m is { role?: string; text?: string } =>
+            Boolean(m && typeof m === 'object' && typeof (m as { text?: unknown }).text === 'string')
+        )
+        .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${String(m.text).slice(0, 400)}`)
+        .join('\n');
 
+      const ai = getGeminiClient();
       if (!ai) {
         res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
         return;
@@ -346,10 +356,11 @@ async function startServer() {
 
         const response = await ai.models.generateContent({
           model: GEMINI_MODEL,
-          contents: `Senior master Rustam aka (25 years experience at NGMK GMZ-2) recorded this voice note:\n"${noteText}"\n\nConvert it into an official structured Safety Knowledge Card.`,
+          contents: `${historyBlock ? `Recent conversation:\n${historyBlock}\n\n` : ''}Senior master Rustam aka (25 years experience at NGMK GMZ-2) shared:\n"${noteText}"\n\nConvert this exact note into an official structured Safety Knowledge Card.`,
           config: {
             systemInstruction:
-              'You are the Xavfsiz Ustoz Telegram Bot AI structuring a veteran mining master’s tacit voice note into a verified Safety Knowledge Card (ISO 12100 / NGMK LOTO). ' +
+              'You are the Xavfsiz Ustoz Telegram Bot AI structuring a veteran mining master’s voice/text note into a verified Safety Knowledge Card (ISO 12100 / NGMK LOTO). ' +
+              'Reflect the EXACT equipment and practices mentioned by the user. ' +
               'Extract a concise title, equipment name, LOTO code (e.g. LOTO-CV-03), 3 to 5 clear numbered action steps (without leading numbers), mandatory PPE list (2-4 items), and official instruction citation (e.g. Yöriqnoma 4.2-band / Инструкция п. 4.2). ' +
               langRule(lang),
             responseMimeType: 'application/json',
@@ -371,7 +382,7 @@ async function startServer() {
         const parsed = JSON.parse((response.text ?? '{}').trim());
         res.json({
           title: String(parsed.title || ''),
-          equipment: String(parsed.equipment || '3-konveyer'),
+          equipment: String(parsed.equipment || 'NGMK uskunasi'),
           lotoCode: String(parsed.lotoCode || 'LOTO-CV-03'),
           steps: Array.isArray(parsed.steps) ? parsed.steps.map(String).slice(0, 6) : [],
           ppe: Array.isArray(parsed.ppe) ? parsed.ppe.map(String).slice(0, 5) : [],
@@ -383,8 +394,8 @@ async function startServer() {
       if (action === 'trainee_answer') {
         const question =
           typeof req.body?.question === 'string' ? req.body.question.trim() : '';
-        const cards = Array.isArray(req.body?.cards) ? req.body.cards.slice(0, 12) : [];
-        if (!question || question.length > 1000) {
+        const cards = Array.isArray(req.body?.cards) ? req.body.cards.slice(0, 15) : [];
+        if (!question || question.length > 1200) {
           res.status(400).json({ error: 'Invalid question.' });
           return;
         }
@@ -398,11 +409,12 @@ async function startServer() {
 
         const response = await ai.models.generateContent({
           model: GEMINI_MODEL,
-          contents: `Knowledge Base:\n${kbContext}\n\nTrainee Sardor (week 2) asks at the machine:\n"${question}"`,
+          contents: `Verified Knowledge Base:\n${kbContext}\n\n${historyBlock ? `Recent conversation:\n${historyBlock}\n\n` : ''}Trainee Sardor (week 2) asks:\n"${question}"`,
           config: {
             systemInstruction:
-              'You are @xavfsiz_ustoz_bot assisting trainee Sardor at NGMK. Answer concisely step-by-step using ONLY the supplied Knowledge Base. ' +
-              'Return 3-4 short practical steps, a brief opening sentence, and citation string combining the master’s experience and instruction clause (e.g. "Rustam aka tajribasi + Yöriqnoma 4.2-band"). ' +
+              'You are @xavfsiz_ustoz_bot assisting trainee Sardor at NGMK (mining & metallurgy plant). ' +
+              'Answer ANY safety question concisely step-by-step, prioritizing the supplied Knowledge Base, LOTO rules, ISO 12100, and Rustam aka’s experience. ' +
+              'Return a brief helpful opening sentence (intro), 2-4 crisp practical steps, and a citation string (e.g. "Rustam aka tajribasi + Yöriqnoma 4.2-band"). ' +
               langRule(lang),
             responseMimeType: 'application/json',
             responseSchema: {
@@ -444,35 +456,84 @@ async function startServer() {
 
         const response = await ai.models.generateContent({
           model: GEMINI_MODEL,
-          contents: `Emergency simulation scenario: "${scenario}"\n\nTrainee response: "${answer}"\n\nGrade strictly against the 3 mandatory criteria:\n1. Emergency stop (tros / avariya tugmasi / elektrni öçiriş)\n2. Alert & evacuate the 2 nearby workers + notify dispatcher\n3. Fire safety / zero-energy & LOTO check before any inspection (no bare hands / no water on live power).`,
+          contents: `Emergency simulation scenario: "${scenario}"\n\n${historyBlock ? `Recent conversation:\n${historyBlock}\n\n` : ''}Trainee action / message: "${answer}"\n\nGrade strictly against the 3 mandatory criteria:\n1. Emergency stop (tros / avariya tugmasi / elektrni öçiriş)\n2. Alert & evacuate the 2 nearby workers + notify dispatcher\n3. Fire safety / zero-energy & LOTO check before any inspection (no bare hands / no water on live power).`,
           config: {
             systemInstruction:
-              'You are @xavfsiz_ustoz_bot grading an NGMK emergency drill response on a 0 to 3 scale ("X/3 töğri"). ' +
-              'Be fair, strict on safety, cite "Yöriqnoma 7.1-band" (or "Инструкция п. 7.1" in Russian), list passedSteps and missedSteps concisely, and write a 2-sentence feedback summary. ' +
+              'You are @xavfsiz_ustoz_bot grading an NGMK emergency drill response on a 0 to 3 scale ("X/3 töğri") and assigning a clear verdict ("correct" for 3/3, "partial" for 2/3, "wrong" for 0-1/3). ' +
+              'Cite "Yöriqnoma 7.1-band" (or "Инструкция п. 7.1" in Russian), list passedSteps and missedSteps concisely, and write a clear 2-sentence explanation of WHY the action is correct or dangerous. ' +
               langRule(lang),
             responseMimeType: 'application/json',
             responseSchema: {
               type: Type.OBJECT,
               properties: {
                 score: { type: Type.INTEGER, description: 'Integer 0, 1, 2, or 3.' },
+                verdict: { type: Type.STRING, description: 'One of: correct, partial, wrong.' },
                 summary: { type: Type.STRING },
                 passedSteps: { type: Type.ARRAY, items: { type: Type.STRING } },
                 missedSteps: { type: Type.ARRAY, items: { type: Type.STRING } },
                 citation: { type: Type.STRING },
               },
-              required: ['score', 'summary', 'passedSteps', 'missedSteps', 'citation'],
+              required: ['score', 'verdict', 'summary', 'passedSteps', 'missedSteps', 'citation'],
+            },
+          },
+        });
+
+        const parsed = JSON.parse((response.text ?? '{}').trim());
+        const score = Math.max(0, Math.min(3, Math.round(Number(parsed.score) || 0)));
+        const verdict = score === 3 ? 'correct' : score === 2 ? 'partial' : 'wrong';
+        res.json({
+          score,
+          maxScore: 3,
+          verdict,
+          summary: String(parsed.summary || ''),
+          passedSteps: Array.isArray(parsed.passedSteps) ? parsed.passedSteps.map(String).slice(0, 3) : [],
+          missedSteps: Array.isArray(parsed.missedSteps) ? parsed.missedSteps.map(String).slice(0, 3) : [],
+          citation: String(parsed.citation || (lang === 'ru' ? 'Инструкция п. 7.1' : 'Yöriqnoma 7.1-band')),
+        });
+        return;
+      }
+
+      if (action === 'master_online') {
+        const question =
+          typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+        if (!question || question.length > 1200) {
+          res.status(400).json({ error: 'Invalid question.' });
+          return;
+        }
+
+        const response = await ai.models.generateContent({
+          model: GEMINI_MODEL,
+          contents: `${historyBlock ? `Recent conversation:\n${historyBlock}\n\n` : ''}Trainee asks duty master Rustam aka:\n"${question}"`,
+          config: {
+            systemInstruction:
+              'You are Rustam aka, a warm, authoritative veteran duty master (25 years experience at NGMK GMZ-2, Workshop 1) responding live in Telegram after the bot escalated an undocumented edge-case question. ' +
+              'Give practical, safe, 2-4 sentence advice grounded in LOTO, zero-energy inspection, and reporting to the shift supervisor. Also return a concise cardTitle and 3 action steps so the advice can be saved as a new Safety Knowledge Card. ' +
+              langRule(lang),
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                reply: { type: Type.STRING },
+                cardTitle: { type: Type.STRING },
+                steps: { type: Type.ARRAY, items: { type: Type.STRING } },
+                citation: { type: Type.STRING },
+              },
+              required: ['reply', 'cardTitle', 'steps', 'citation'],
             },
           },
         });
 
         const parsed = JSON.parse((response.text ?? '{}').trim());
         res.json({
-          score: Math.max(0, Math.min(3, Math.round(Number(parsed.score) || 0))),
-          maxScore: 3,
-          summary: String(parsed.summary || ''),
-          passedSteps: Array.isArray(parsed.passedSteps) ? parsed.passedSteps.map(String).slice(0, 3) : [],
-          missedSteps: Array.isArray(parsed.missedSteps) ? parsed.missedSteps.map(String).slice(0, 3) : [],
-          citation: String(parsed.citation || (lang === 'ru' ? 'Инструкция п. 7.1' : 'Yöriqnoma 7.1-band')),
+          reply: String(parsed.reply || ''),
+          cardTitle: String(parsed.cardTitle || question.slice(0, 60)),
+          steps: Array.isArray(parsed.steps) ? parsed.steps.map(String).slice(0, 4) : [],
+          citation: String(
+            parsed.citation ||
+              (lang === 'ru'
+                ? 'Живой ответ Рустам ака · Инструкция п. 5.6'
+                : 'Rustam aka jonli tasdiği · Yöriqnoma 5.6-band')
+          ),
         });
         return;
       }

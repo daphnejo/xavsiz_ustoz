@@ -308,6 +308,11 @@ export async function askSafetyMentorWithGemini(
   return evaluateInstructorMessage(message, equipment, lang, PPE_LABELS);
 }
 
+export interface TelegramChatTurn {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
 export interface TelegramStructuredCard {
   title: string;
   equipment: string;
@@ -326,169 +331,240 @@ export interface TelegramTraineeReply {
 export interface TelegramEmergencyGrade {
   score: number;
   maxScore: 3;
+  verdict: 'correct' | 'partial' | 'wrong';
   summary: string;
   passedSteps: string[];
   missedSteps: string[];
   citation: string;
 }
 
+export interface TelegramMasterOnlineReply {
+  reply: string;
+  cardTitle: string;
+  steps: string[];
+  citation: string;
+}
+
 /**
- * 4a. Telegram Bot Mode 1 (Usta) — structure master voice note into a Safety Knowledge Card.
+ * 4a. Telegram Bot Mode 1 (Usta) — structure ANY master note into a Safety Knowledge Card.
  */
 export async function structureKnowledgeCardWithGemini(
   noteText: string,
-  lang: Lang
+  lang: Lang,
+  history: TelegramChatTurn[] = []
 ): Promise<TelegramStructuredCard> {
   try {
-    const data = await postJson<TelegramStructuredCard>('/api/gemini/telegram', {
-      action: 'structure_card',
-      noteText,
-      lang,
-    });
+    const data = await postJson<TelegramStructuredCard>(
+      '/api/gemini/telegram',
+      {
+        action: 'structure_card',
+        noteText,
+        lang,
+        history,
+      },
+      10000
+    );
     if (data && data.title && Array.isArray(data.steps) && data.steps.length > 0) {
       return data;
     }
   } catch {
-    // Silent fallback when offline/unavailable
+    // Seamless contextual fallback when offline/quota exceeded
   }
 
   const lower = noteText.toLowerCase();
-  const isCrusher = lower.includes('maydalagi') || lower.includes('smd') || lower.includes('дробил');
+  const isCrusher =
+    lower.includes('maydalagi') || lower.includes('smd') || lower.includes('дробил');
+  const isMill =
+    lower.includes('tegirmon') || lower.includes('mşr') || lower.includes('мельниц');
+  const isPump = lower.includes('nasos') || lower.includes('насос');
+  const isCrane = lower.includes('kran') || lower.includes('кран');
+
+  // Parse user's own clauses if they wrote custom steps
+  const rawClauses = noteText
+    .split(/[,.;!\n]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 12)
+    .slice(0, 4)
+    .map((s) => s.charAt(0).toUpperCase() + s.slice(1) + (s.endsWith('.') ? '' : '.'));
 
   if (lang === 'ru') {
-    return isCrusher
-      ? {
-          title: 'Расклинка щековой дробилки СМД-110',
-          equipment: 'Щековая дробилка СМД-110',
-          lotoCode: 'LOTO-CR-01',
-          steps: [
-            'Отключить главный рубильник и дождаться полной остановки маховика.',
-            'Установить персональный замок LOTO и бирку «НЕ ВКЛЮЧАТЬ!».',
-            'Проверить нулевую энергию кнопкой «Пуск».',
-            'Извлечь застрявшую руду только длинным ломом или манипулятором.',
-          ],
-          ppe: ['Каска', 'Защитные очки', 'Наушники', 'Перчатки'],
-          citation: 'Инструкция п. 3.4 · ISO 12100',
-        }
-      : {
-          title: 'Безопасный ремонт конвейера №3 (LOTO)',
-          equipment: 'Ленточный конвейер №3 (1200мм)',
-          lotoCode: 'LOTO-CV-03',
-          steps: [
-            'Полностью отключить электропитание на главном щите привода.',
-            'Повесить личный замок LOTO и табличку «НЕ ВКЛЮЧАТЬ — РАБОТАЮТ ЛЮДИ!».',
-            'Выполнить пробный пуск для проверки нулевой энергии.',
-            'Оградить зону ремонта и убедиться в отсутствии персонала у барабана.',
-          ],
-          ppe: ['Каска', 'Защитные очки', 'Диэлектрические перчатки', 'Спецобувь'],
-          citation: 'Инструкция п. 4.2 · ISO 12100',
-        };
+    const equipment = isCrusher
+      ? 'Щековая дробилка СМД-110'
+      : isMill
+      ? 'Шаровая мельница МШР'
+      : isPump
+      ? 'Шламовый насос ГРТ'
+      : isCrane
+      ? 'Мостовой кран 50 т'
+      : 'Ленточный конвейер №3 (1200мм)';
+    const lotoCode = isCrusher
+      ? 'LOTO-CR-01'
+      : isMill
+      ? 'LOTO-ML-02'
+      : isPump
+      ? 'LOTO-PM-05'
+      : isCrane
+      ? 'LOTO-CN-06'
+      : 'LOTO-CV-03';
+    const defaultSteps = [
+      'Отключить электропитание на главном щите и дождаться полной остановки.',
+      'Установить личный замок LOTO и бирку «НЕ ВКЛЮЧАТЬ — РАБОТАЮТ ЛЮДИ!».',
+      'Проверить нулевую энергию пробным пуском перед началом работ.',
+    ];
+    return {
+      title:
+        rawClauses.length > 0
+          ? `${equipment}: ${noteText.slice(0, 46).trim()}${noteText.length > 46 ? '…' : ''}`
+          : `Безопасное обслуживание: ${equipment}`,
+      equipment,
+      lotoCode,
+      steps: rawClauses.length >= 2 ? rawClauses : defaultSteps,
+      ppe: ['Каска', 'Защитные очки', 'Диэл. перчатки', 'Спецобувь'],
+      citation: 'Опыт Рустам ака · Инструкция п. 4.2',
+    };
   }
 
-  return isCrusher
-    ? {
-        title: 'SMD-110 jağli maydalagiçni tozalaş (LOTO)',
-        equipment: 'Jağli maydalagiç SMD-110',
-        lotoCode: 'LOTO-CR-01',
-        steps: [
-          'Asosiy rubilnikni öçiring va maxovik töliq töxtaşini kuting.',
-          'Şaxsiy qizil LOTO qulfini va «YOQILMASIN!» belgisini osing.',
-          '«Pusk» tugmasi orqali nol energiyani tekşiring.',
-          'Tiqilgan rudani faqat uzun lom yoki manipulyator bilan oling.',
-        ],
-        ppe: ['Kaska', 'Himoya közoynagi', 'Quloqçin', 'Qölqop'],
-        citation: 'Yöriqnoma 3.4-band · ISO 12100',
-      }
-    : {
-        title: '3-konveyer ta’miridan oldingi LOTO tartibi',
-        equipment: '3-tasmali konveyer (1200mm)',
-        lotoCode: 'LOTO-CV-03',
-        steps: [
-          'Asosiy elektr şitidan konveyer tokini töliq öçiring.',
-          'Şaxsiy LOTO qulfini va «YOQILMASIN — ODAMLAR IŞLAYAPTI!» belgisini osing.',
-          'Sinov tugmasini bosib nol energiya holatini tasdiqlang.',
-          'Ta’mir zonasini tösiq bilan belgilang va xodimlar xavfsizligini tekşiring.',
-        ],
-        ppe: ['Kaska', 'Himoya közoynagi', 'Dielektrik qölqop', 'Temir uçli etik'],
-        citation: 'Yöriqnoma 4.2-band · ISO 12100',
-      };
+  const equipment = isCrusher
+    ? 'Jağli maydalagiç SMD-110'
+    : isMill
+    ? 'Şarli tegirmon MŞR'
+    : isPump
+    ? 'Şlam nasosi GRT'
+    : isCrane
+    ? 'Köprikli kran 50 t'
+    : '3-tasmali konveyer (1200mm)';
+  const lotoCode = isCrusher
+    ? 'LOTO-CR-01'
+    : isMill
+    ? 'LOTO-ML-02'
+    : isPump
+    ? 'LOTO-PM-05'
+    : isCrane
+    ? 'LOTO-CN-06'
+    : 'LOTO-CV-03';
+  const defaultSteps = [
+    'Asosiy elektr şitidan uskuna tokini töliq öçiring va töxtaşini kuting.',
+    'Şaxsiy LOTO qulfini va «YOQILMASIN — ODAMLAR IŞLAYAPTI!» belgisini osing.',
+    'Sinov «Pusk» tugmasi orqali nol energiyani tasdiqlang.',
+  ];
+
+  return {
+    title:
+      rawClauses.length > 0 && noteText.length > 18
+        ? `${equipment}: ${noteText.slice(0, 44).trim()}${noteText.length > 44 ? '…' : ''}`
+        : `${equipment} xavfsiz ta’mirlaş tartibi`,
+    equipment,
+    lotoCode,
+    steps: rawClauses.length >= 2 ? rawClauses : defaultSteps,
+    ppe: ['Kaska', 'Himoya közoynagi', 'Dielektrik qölqop', 'Temir uçli etik'],
+    citation: 'Rustam aka tajribasi · Yöriqnoma 4.2-band',
+  };
 }
 
 /**
- * 4b. Telegram Bot Mode 2 (Stajyor) — grounded step-by-step reply citing master & clause.
+ * 4b. Telegram Bot Mode 2 (Stajyor) — multi-turn grounded step-by-step reply.
  */
 export async function answerTraineeWithGemini(
   question: string,
   lang: Lang,
-  cards: Array<{ number: number; title: string; author: string; citation: string; steps: string[] }>
+  cards: Array<{ number: number; title: string; author: string; citation: string; steps: string[] }>,
+  history: TelegramChatTurn[] = []
 ): Promise<TelegramTraineeReply> {
   try {
-    const data = await postJson<TelegramTraineeReply>('/api/gemini/telegram', {
-      action: 'trainee_answer',
-      question,
-      lang,
-      cards,
-    });
+    const data = await postJson<TelegramTraineeReply>(
+      '/api/gemini/telegram',
+      {
+        action: 'trainee_answer',
+        question,
+        lang,
+        cards,
+        history,
+      },
+      10000
+    );
     if (data && data.intro && Array.isArray(data.steps) && data.steps.length > 0) {
       return data;
     }
   } catch {
-    // Silent fallback
+    // Seamless contextual fallback from live Knowledge Base
   }
 
-  const matched =
-    cards.find((c) =>
-      question.toLowerCase().includes('konveyer') || question.toLowerCase().includes('конвейер')
-        ? c.title.toLowerCase().includes('konveyer') || c.title.toLowerCase().includes('конвейер')
-        : false
-    ) || cards[0];
+  const tokens = question
+    .toLowerCase()
+    .split(/[^a-zа-яёöğşç0-9]+/i)
+    .filter((t) => t.length >= 3);
+
+  let bestCard = cards[0];
+  let bestScore = -1;
+  for (const card of cards) {
+    const hay = `${card.title} ${card.citation} ${card.steps.join(' ')}`.toLowerCase();
+    const score = tokens.reduce((acc, tok) => acc + (hay.includes(tok) ? 1 : 0), 0);
+    if (score > bestScore) {
+      bestScore = score;
+      bestCard = card;
+    }
+  }
 
   if (lang === 'ru') {
     return {
-      intro:
-        'Перед началом ремонта конвейера строго выполните 4 шага по проверенной методике:',
-      steps: matched?.steps || [
+      intro: bestCard
+        ? `По вашему вопросу найдена проверенная карточка #${bestCard.number} («${bestCard.title}»). Выполните шаги строго по порядку:`
+        : 'Перед началом работ строго выполните базовые шаги LOTO и ТБ:',
+      steps: bestCard?.steps || [
         'Отключите питание на главном рубильнике привода.',
         'Установите персональный замок LOTO и предупреждающую бирку.',
-        'Проверьте отсутствие напряжения (нулевая энергия) пробным пуском.',
-        'Наденьте каску, очки, перчатки и только затем приступайте к осмотру.',
+        'Проверьте нулевую энергию кнопкой «Пуск».',
+        'Наденьте каску, очки, перчатки и оградите зону.',
       ],
-      citation: 'Опыт Рустам ака + Инструкция п. 4.2',
+      citation: bestCard
+        ? `Опыт Рустам ака + ${bestCard.citation}`
+        : 'Опыт Рустам ака + Инструкция п. 4.2',
     };
   }
 
   return {
-    intro:
-      'Konveyer ta’mirini boşlaşdan oldin tasdiqlangan qadam-baqadam tartibni bajaring:',
-    steps: matched?.steps || [
+    intro: bestCard
+      ? `Savolingiz böyiça tasdiqlangan #${bestCard.number}-kartoçka («${bestCard.title}») topildi. Qadamlarni ketma-ket bajaring:`
+      : 'Işni boşlaşdan oldin tasdiqlangan LOTO va TB qadamlarini bajaring:',
+    steps: bestCard?.steps || [
       'Asosiy elektr şitidan konveyer tokini töliq öçiring.',
       'Şaxsiy LOTO qulfini va «YOQILMASIN!» belgisini osing.',
       '«Pusk» tugmasi orqali nol energiya borligini tekşiring.',
       'Kaska, közoynak va dielektrik qölqop kiyib, söng ta’mirga kirişing.',
     ],
-    citation: 'Rustam aka tajribasi + Yöriqnoma 4.2-band',
+    citation: bestCard
+      ? `Rustam aka tajribasi + ${bestCard.citation}`
+      : 'Rustam aka tajribasi + Yöriqnoma 4.2-band',
   };
 }
 
 /**
- * 4c. Telegram Bot Mode 3 (Avariya) — grade free-text emergency drill response (0..3).
+ * 4c. Telegram Bot Mode 3 (Avariya) — grade free-text emergency drill response (0..3 + Töğri/Xato).
  */
 export async function gradeEmergencyWithGemini(
   answer: string,
   lang: Lang,
-  scenario: string
+  scenario: string,
+  history: TelegramChatTurn[] = []
 ): Promise<TelegramEmergencyGrade> {
   try {
-    const data = await postJson<TelegramEmergencyGrade>('/api/gemini/telegram', {
-      action: 'grade_emergency',
-      answer,
-      lang,
-      scenario,
-    });
+    const data = await postJson<TelegramEmergencyGrade>(
+      '/api/gemini/telegram',
+      {
+        action: 'grade_emergency',
+        answer,
+        lang,
+        scenario,
+        history,
+      },
+      10000
+    );
     if (data && typeof data.score === 'number' && data.summary) {
+      const score = Math.max(0, Math.min(3, Math.round(data.score)));
       return {
-        score: Math.max(0, Math.min(3, Math.round(data.score))),
+        score,
         maxScore: 3,
+        verdict: score === 3 ? 'correct' : score === 2 ? 'partial' : 'wrong',
         summary: data.summary,
         passedSteps: Array.isArray(data.passedSteps) ? data.passedSteps : [],
         missedSteps: Array.isArray(data.missedSteps) ? data.missedSteps : [],
@@ -496,22 +572,23 @@ export async function gradeEmergencyWithGemini(
       };
     }
   } catch {
-    // Silent fallback
+    // Seamless contextual fallback
   }
 
   const low = answer.toLowerCase();
   const hasStop =
-    /tros|töxtat|to'xtat|stop|avariya|öçir|o'chir|tok|выключ|стоп|трос|останов|отключ|рубильник/.test(
+    /tros|töxtat|to'xtat|stop|avariya|öçir|o'chir|tok|rubil|выключ|стоп|трос|останов|отключ|рубильник/.test(
       low
     );
   const hasEvac =
-    /işçi|ishchi|evaku|odam|uzoql|dispet|ogoh|xabar|рабоч|эваку|люд|диспетч|предупред|сообщ/.test(
+    /işçi|ishchi|evaku|odam|uzoql|dispet|ogoh|xabar|usta|рабоч|эваку|люд|диспетч|предупред|сообщ/.test(
       low
     );
   const hasFireOrLoto =
-    /loto|qulf|öt öçir|o't o'chir|ognetush|kukun|yonğin|yong'in|nol|огнетуш|пожар|замок|провер/.test(
+    /loto|qulf|öt|o't|ognetush|kukun|yonğin|yong'in|nol|suv sepma|огнетуш|пожар|замок|провер/.test(
       low
     );
+  const hasDangerousWater = /suv sep|suv quy|водой|полить водой/.test(low) && !/sepma|не лей/.test(low);
 
   const passed: string[] = [];
   const missed: string[] = [];
@@ -519,17 +596,22 @@ export async function gradeEmergencyWithGemini(
   if (lang === 'ru') {
     (hasStop ? passed : missed).push('Аварийная остановка тросом и отключение питания');
     (hasEvac ? passed : missed).push('Эвакуация 2 рабочих и доклад диспетчеру');
-    (hasFireOrLoto ? passed : missed).push('Огнетушитель (порошковый/CO₂) и замок LOTO');
-    const score = passed.length;
+    (hasFireOrLoto && !hasDangerousWater ? passed : missed).push(
+      'Огнетушитель (порошковый/CO₂) и замок LOTO'
+    );
+    const score = hasDangerousWater ? Math.min(1, passed.length) : passed.length;
+    const verdict = score === 3 ? 'correct' : score === 2 ? 'partial' : 'wrong';
     return {
       score,
       maxScore: 3,
-      summary:
-        score === 3
-          ? 'Отлично! Все 3 критических действия выполнены в правильном порядке — риск возгорания и травмы исключён.'
-          : score === 2
-          ? 'Хорошая реакция, но пропущен 1 обязательный шаг. Всегда доводите протокол до конца.'
-          : 'Опасный пробел в действиях! При задымлении ролика сначала остановите линию, выведите людей и сообщите диспетчеру.',
+      verdict,
+      summary: hasDangerousWater
+        ? 'ОШИБКА! Нельзя тушить водой электрооборудование под напряжением — риск смертельного поражения током. Используйте порошковый или CO₂ огнетушитель после отключения питания.'
+        : score === 3
+        ? 'ВЕРНО! Все 3 критических действия выполнены в правильном порядке — риск возгорания и травмы исключён.'
+        : score === 2
+        ? 'ЧАСТИЧНО ВЕРНО: хорошая реакция, но пропущен 1 обязательный шаг протокола. Всегда доводите алгоритм до конца.'
+        : 'ОШИБКА: опасный пробел! При задымлении ролика сначала остановите линию тросом, выведите 2 рабочих и сообщите диспетчеру.',
       passedSteps: passed,
       missedSteps: missed,
       citation: 'Инструкция п. 7.1 · ППБ НГМК',
@@ -538,21 +620,80 @@ export async function gradeEmergencyWithGemini(
 
   (hasStop ? passed : missed).push('Avariya trosi / tugmasi orqali töxtatiş va tokni öçiriş');
   (hasEvac ? passed : missed).push('2 nafar işçini xavfsiz zonaga çiqariş va dispetçerga xabar beriş');
-  (hasFireOrLoto ? passed : missed).push('Öt öçirgiç (kukunli/CO₂) tayyorlaş va LOTO qulfini osiş');
-  const score = passed.length;
+  (hasFireOrLoto && !hasDangerousWater ? passed : missed).push(
+    'Öt öçirgiç (kukunli/CO₂) tayyorlaş va LOTO qulfini osiş'
+  );
+  const score = hasDangerousWater ? Math.min(1, passed.length) : passed.length;
+  const verdict = score === 3 ? 'correct' : score === 2 ? 'partial' : 'wrong';
 
   return {
     score,
     maxScore: 3,
-    summary:
-      score === 3
-        ? 'A’lo! Barça 3 ta muhim qadam töğri ketma-ketlikda bajarildi — yonğin va jarohat xavfi bartaraf etildi.'
-        : score === 2
-        ? 'Yaxşi reaksiya, ammo 1 ta majburiy qadam qolib ketdi. Avariya bayonnomasini töliq bajaring.'
-        : 'Xavfli kamçilik! Rolikdan tutun çiqqanda avval liniyani töxtating, işçilarni çiqaring va dispetçerga xabar bering.',
+    verdict,
+    summary: hasDangerousWater
+      ? 'XATO! Kuçlaniş ostidagi uskunaga suv sepiş ölim xavfini tuğdiradi. Avval tokni öçirib, faqat kukunli yoki CO₂ öt öçirgiçdan foydalaning.'
+      : score === 3
+      ? 'TÖĞRI! Barça 3 ta muhim qadam töğri ketma-ketlikda bajarildi — yonğin va jarohat xavfi bartaraf etildi.'
+      : score === 2
+      ? 'QISMAN TÖĞRI: yaxşi reaksiya, ammo 1 ta majburiy qadam qolib ketdi. Avariya bayonnomasini töliq bajaring.'
+      : 'XATO: xavfli kamçilik! Rolikdan tutun çiqqanda avval liniyani tros bilan töxtating, 2 işçini çiqaring va dispetçerga xabar bering.',
     passedSteps: passed,
     missedSteps: missed,
     citation: 'Yöriqnoma 7.1-band · NGMK YXB',
   };
 }
+
+/**
+ * 4d. Telegram Bot Mode 4 (Usta Onlayn) — live Gemini follow-up conversation as Rustam aka.
+ */
+export async function askMasterOnlineWithGemini(
+  question: string,
+  lang: Lang,
+  history: TelegramChatTurn[] = []
+): Promise<TelegramMasterOnlineReply> {
+  try {
+    const data = await postJson<TelegramMasterOnlineReply>(
+      '/api/gemini/telegram',
+      {
+        action: 'master_online',
+        question,
+        lang,
+        history,
+      },
+      10000
+    );
+    if (data && data.reply) {
+      return data;
+    }
+  } catch {
+    // Seamless offline master response
+  }
+
+  if (lang === 'ru') {
+    return {
+      reply:
+        'Привет, Сардор! По этому нестандартному случаю главное правило: не прикасайся к работающему узлу, оцени нагрев/вибрацию с безопасной дистанции, сообщи мастеру смены и осматривай только после полной остановки и установки замка LOTO.',
+      cardTitle: `Рекомендация мастера: ${question.slice(0, 42)}`,
+      steps: [
+        'Не приближаться и не касаться работающего узла.',
+        'Сообщить номер оборудования мастеру смены и диспетчеру.',
+        'Выполнить осмотр только после отключения питания и установки LOTO.',
+      ],
+      citation: 'Живой ответ Рустам ака · Инструкция п. 5.6',
+    };
+  }
+
+  return {
+    reply:
+      'Salom Sardor! Bu nostandart holatda asosiy qoida: işlayotgan uzelga qöl tekkizmang, qiziş yoki tebranişni xavfsiz masofadan kuzating, smena ustasiga xabar bering va faqat töliq töxtatib LOTO qulfi osilgandan söng tekşiring.',
+    cardTitle: `Usta tavsiyasi: ${question.slice(0, 42)}`,
+    steps: [
+      'Işlayotgan uzelga qöl yoki asbob tekkizmang — masofadan kuzating.',
+      'Uskuna raqamini smena ustasi va dispetçerga darhol xabar qiling.',
+      'Faqat tok öçirilib LOTO qulfi osilgandan söng tekşiruv ötkazing.',
+    ],
+    citation: 'Rustam aka jonli tasdiği · Yöriqnoma 5.6-band',
+  };
+}
+
 

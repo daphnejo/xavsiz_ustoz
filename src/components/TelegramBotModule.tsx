@@ -25,9 +25,12 @@ import {
 import type { Lang } from '../types';
 import {
   answerTraineeWithGemini,
+  askMasterOnlineWithGemini,
   gradeEmergencyWithGemini,
   structureKnowledgeCardWithGemini,
+  type TelegramChatTurn,
   type TelegramEmergencyGrade,
+  type TelegramMasterOnlineReply,
   type TelegramStructuredCard,
 } from '../utils/geminiClient';
 import { BrandLogo } from './BrandLogo';
@@ -75,6 +78,7 @@ interface TgMessage {
     waiting: boolean;
     resolved: boolean;
     savedCardNumber?: number;
+    dynamicCard?: Pick<TelegramMasterOnlineReply, 'cardTitle' | 'steps' | 'citation'>;
   };
 }
 
@@ -220,17 +224,42 @@ const COPY = {
     kbCardsLabel: 'kartoçka',
     heatmapTitle: 'Bilim Xaritasi (Sardor · 1-sex)',
     heatmapSub: '3-rejim va tasdiqlangan kartoçkalar bilan jonli yangilanadi',
-    confirmCard: 'Tasdiqlaş',
-    confirmedCard: 'Bazaga qöşildi ✓',
+    confirmCard: 'Bazaga Saqlaş (Tasdiqlaş)',
+    confirmedCard: 'Bazaga saqlandi ✓',
     watchVideo: 'Ustaning videosini köriş',
     videoModalTitle: 'Rustam aka · 3-konveyer LOTO video-yöriqnomasi',
     videoModalClose: 'Yopiş',
     masterJoined: 'Rustam aka (Navbatçi usta · 1-sex)',
-    addEdgeCard: 'Yangi kartoçka sifatida bazaga qöşiş',
+    addEdgeCard: 'Bazaga Saqlaş (Yangi kartoçka)',
     edgeCardSaved: 'Bazaga saqlandi',
-    typing: 'yozmoqda...',
+    typing: 'AI-trenajyor yozmoqda...',
+    inputPlaceholder: 'Savolingizni yoki tajribangizni yozing...',
     sendAria: 'Xabar yuboriş',
     voiceAria: 'Ovozli şablonni yuboriş',
+    verdictCorrect: 'Töğri',
+    verdictPartial: 'Qisman töğri',
+    verdictWrong: 'Xato',
+    quickChips: [
+      {
+        label: 'Konveyer ta’mirini nimadan boşlay?',
+        targetMode: 'trainee' as BotMode,
+        text: 'Konveyer ta’mirini nimadan boşlay?',
+        isVoice: false,
+      },
+      {
+        label: 'Rolik ostidan tutun çiqyapti',
+        targetMode: 'emergency' as BotMode,
+        text: 'Avariya trosini tortib konveyerni töxtataman, 2 işçini xavfsiz joyga çiqarib dispetçerga xabar beraman.',
+        isVoice: false,
+      },
+      {
+        label: 'Yangi tajriba qöşiş',
+        targetMode: 'master' as BotMode,
+        text: '3-konveyer ta’miridan oldin avval tokni öçiraman, şaxsiy qulf va «Yoqilmasin» belgisini osaman, keyin pusk tugmasini bosib nol energiyani tekşiraman.',
+        isVoice: true,
+        duration: '0:24',
+      },
+    ],
     modes: [
       {
         id: 'master' as BotMode,
@@ -338,17 +367,42 @@ const COPY = {
     kbCardsLabel: 'карточек',
     heatmapTitle: 'Карта знаний (Сардор · Цех №1)',
     heatmapSub: 'Обновляется в реальном времени после режима №3 и новых карточек',
-    confirmCard: 'Подтвердить',
-    confirmedCard: 'Добавлено в базу ✓',
+    confirmCard: 'Сохранить в базу (Подтвердить)',
+    confirmedCard: 'Сохранено в базу ✓',
     watchVideo: 'Смотреть видео мастера',
     videoModalTitle: 'Рустам ака · Видеоинструкция LOTO для конвейера №3',
     videoModalClose: 'Закрыть',
     masterJoined: 'Рустам ака (Дежурный мастер · Цех №1)',
-    addEdgeCard: 'Сохранить как новую карточку в базу',
+    addEdgeCard: 'Сохранить в базу (Новая карточка)',
     edgeCardSaved: 'Сохранено в базу',
-    typing: 'печатает...',
+    typing: 'AI-тренажёр печатает...',
+    inputPlaceholder: 'Напишите ваш вопрос или опыт...',
     sendAria: 'Отправить сообщение',
     voiceAria: 'Отправить голосовой шаблон',
+    verdictCorrect: 'Верно',
+    verdictPartial: 'Частично верно',
+    verdictWrong: 'Ошибка',
+    quickChips: [
+      {
+        label: 'С чего начать ремонт конвейера?',
+        targetMode: 'trainee' as BotMode,
+        text: 'Начинаю ремонт конвейера. С чего начать?',
+        isVoice: false,
+      },
+      {
+        label: 'Из-под ролика идёт дым',
+        targetMode: 'emergency' as BotMode,
+        text: 'Дёрну аварийный трос, остановлю конвейер, выведу 2 рабочих в безопасную зону и сообщу диспетчеру.',
+        isVoice: false,
+      },
+      {
+        label: 'Добавить новый опыт',
+        targetMode: 'master' as BotMode,
+        text: 'Перед ремонтом 3-го конвейера сначала отключаю питание, вешаю личный замок и бирку «Не включать», затем кнопкой пуск проверяю нулевую энергию.',
+        isVoice: true,
+        duration: '0:24',
+      },
+    ],
     modes: [
       {
         id: 'master' as BotMode,
@@ -451,15 +505,21 @@ export function TelegramBotModule({
   onEmergencyGraded,
 }: TelegramBotModuleProps) {
   const c = COPY[lang];
-  const [mode, setMode] = useState<BotMode>('master');
+  const [mode, setMode] = useState<BotMode>('trainee');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [cards, setCards] = useState<KnowledgeCard[]>(() => getInitialCards(lang));
   const [nextCardNum, setNextCardNum] = useState<number>(15);
   const [heatmap, setHeatmap] = useState<HeatmapCell[]>(INITIAL_HEATMAP);
   const [input, setInput] = useState('');
-  const [isTyping, setIsTyping] = useState(false);
+  const [typingByMode, setTypingByMode] = useState<Record<BotMode, boolean>>({
+    master: false,
+    trainee: false,
+    emergency: false,
+    escalation: false,
+  });
   const [videoModalOpen, setVideoModalOpen] = useState(false);
   const [videoUseDrive, setVideoUseDrive] = useState(false);
+  const isTyping = typingByMode[mode];
 
   const [chats, setChats] = useState<Record<BotMode, TgMessage[]>>(() => ({
     master: [
@@ -498,6 +558,7 @@ export function TelegramBotModule({
   }));
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const timersRef = useRef<number[]>([]);
 
   // Generate real scannable QR code pointing to https://t.me/xavfsiz_ustoz_kraken_bot
@@ -559,8 +620,18 @@ export function TelegramBotModule({
     }));
   };
 
+  const buildHistory = (targetMode: BotMode): TelegramChatTurn[] =>
+    chats[targetMode]
+      .filter((m) => !m.id.startsWith('init_'))
+      .slice(-10)
+      .map((m) => ({
+        role: m.sender === 'user' ? 'user' : 'assistant',
+        text: m.text,
+      }));
+
   const handleResetCurrentMode = () => {
     const meta = c.modes.find((m) => m.id === mode) || c.modes[0];
+    setTypingByMode((prev) => ({ ...prev, [mode]: false }));
     setChats((prev) => ({
       ...prev,
       [mode]: [
@@ -574,18 +645,26 @@ export function TelegramBotModule({
       ],
     }));
     setInput('');
+    inputRef.current?.focus();
   };
 
   const handleSend = async (
     overrideText?: string,
-    opts?: { isVoice?: boolean; duration?: string }
+    opts?: { isVoice?: boolean; duration?: string; forceMode?: BotMode }
   ) => {
-    const text = (overrideText ?? input).trim();
-    if (!text || isTyping) return;
+    const targetMode = opts?.forceMode ?? mode;
+    if (opts?.forceMode && opts.forceMode !== mode) {
+      setMode(opts.forceMode);
+    }
 
-    const currentMode = mode;
+    const text = (overrideText ?? input).trim();
+    if (!text || typingByMode[targetMode]) return;
+
+    const history = buildHistory(targetMode);
+    const hasEscalatedBefore = chats.escalation.some((m) => m.sender === 'master');
+
     const userMsg: TgMessage = {
-      id: `u_${Date.now()}`,
+      id: `u_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
       sender: 'user',
       timestamp: nowTime(),
       text,
@@ -593,13 +672,15 @@ export function TelegramBotModule({
       voiceDuration: opts?.duration,
     };
 
-    appendMessage(currentMode, userMsg);
-    setInput('');
-    setIsTyping(true);
+    appendMessage(targetMode, userMsg);
+    if (overrideText === undefined) {
+      setInput('');
+    }
+    setTypingByMode((prev) => ({ ...prev, [targetMode]: true }));
 
     try {
-      if (currentMode === 'master') {
-        const structured = await structureKnowledgeCardWithGemini(text, lang);
+      if (targetMode === 'master') {
+        const structured = await structureKnowledgeCardWithGemini(text, lang, history);
         const cardNum = nextCardNum;
         setNextCardNum((n) => n + 1);
         appendMessage('master', {
@@ -608,15 +689,15 @@ export function TelegramBotModule({
           timestamp: nowTime(),
           text:
             lang === 'uz'
-              ? `Ovozli xabar tuzildi! Rasmiy xavfsizlik kartoçkasini tasdiqlang:`
-              : `Голосовое структурировано! Подтвердите официальную карточку ТБ:`,
+              ? 'Tajribangiz rasmiy xavfsizlik kartoçkasiga aylantirildi. Tekşirib bazaga saqlang:'
+              : 'Ваш опыт оформлен в официальную карточку ТБ. Проверьте и сохраните в базу:',
           draftCard: {
             number: cardNum,
             data: structured,
             confirmed: false,
           },
         });
-      } else if (currentMode === 'trainee') {
+      } else if (targetMode === 'trainee') {
         const reply = await answerTraineeWithGemini(
           text,
           lang,
@@ -626,7 +707,8 @@ export function TelegramBotModule({
             author: k.author,
             citation: k.citation,
             steps: k.steps,
-          }))
+          })),
+          history
         );
         appendMessage('trainee', {
           id: `b_${Date.now()}`,
@@ -639,9 +721,9 @@ export function TelegramBotModule({
             showVideoBtn: true,
           },
         });
-      } else if (currentMode === 'emergency') {
+      } else if (targetMode === 'emergency') {
         const scenario = COPY[lang].modes[2].scenario;
-        const grade = await gradeEmergencyWithGemini(text, lang, scenario);
+        const grade = await gradeEmergencyWithGemini(text, lang, scenario, history);
         appendMessage('emergency', {
           id: `b_${Date.now()}`,
           sender: 'bot',
@@ -650,7 +732,6 @@ export function TelegramBotModule({
           emergencyGrade: grade,
         });
 
-        // Update live Knowledge Heatmap immediately
         setHeatmap((prev) =>
           prev.map((cell) => {
             if (cell.key === 'estop') {
@@ -672,28 +753,34 @@ export function TelegramBotModule({
           })
         );
         onEmergencyGraded(grade.score, grade.maxScore);
-      } else if (currentMode === 'escalation') {
+      } else if (targetMode === 'escalation') {
         const escMsgId = `esc_${Date.now()}`;
-        appendMessage('escalation', {
-          id: escMsgId,
-          sender: 'bot',
-          timestamp: nowTime(),
-          tone: 'warning',
-          text: c.zeroHallucinationReply,
-          escalationCard: {
-            waiting: true,
-            resolved: false,
-          },
-        });
+        if (!hasEscalatedBefore) {
+          appendMessage('escalation', {
+            id: escMsgId,
+            sender: 'bot',
+            timestamp: nowTime(),
+            tone: 'warning',
+            text: c.zeroHallucinationReply,
+            escalationCard: {
+              waiting: true,
+              resolved: false,
+            },
+          });
+        }
 
-        // Simulate live master Rustam aka stepping into the Telegram chat
-        const timerId = window.setTimeout(() => {
+        const masterReply = await askMasterOnlineWithGemini(text, lang, history);
+
+        const commitMasterReply = () => {
           setChats((prev) => ({
             ...prev,
             escalation: [
               ...prev.escalation.map((m) =>
                 m.id === escMsgId && m.escalationCard
-                  ? { ...m, escalationCard: { ...m.escalationCard, waiting: false, resolved: true } }
+                  ? {
+                      ...m,
+                      escalationCard: { ...m.escalationCard, waiting: false, resolved: true },
+                    }
                   : m
               ),
               {
@@ -702,19 +789,46 @@ export function TelegramBotModule({
                 senderLabel: COPY[lang].masterJoined,
                 timestamp: nowTime(),
                 tone: 'master',
-                text: COPY[lang].escalationMasterReply,
+                text: masterReply.reply,
                 escalationCard: {
                   waiting: false,
                   resolved: true,
+                  dynamicCard: {
+                    cardTitle: masterReply.cardTitle,
+                    steps: masterReply.steps,
+                    citation: masterReply.citation,
+                  },
                 },
               },
             ],
           }));
-        }, 1200);
-        timersRef.current.push(timerId);
+        };
+
+        if (!hasEscalatedBefore) {
+          await new Promise<void>((resolve) => {
+            const id = window.setTimeout(() => {
+              commitMasterReply();
+              resolve();
+            }, 650);
+            timersRef.current.push(id);
+          });
+        } else {
+          commitMasterReply();
+        }
       }
+    } catch {
+      appendMessage(targetMode, {
+        id: `b_err_${Date.now()}`,
+        sender: 'bot',
+        timestamp: nowTime(),
+        text:
+          lang === 'uz'
+            ? 'Xavfsizlik qoidasi: har qanday ta’mirlaşdan oldin elektr tokini öçiring, LOTO qulfini osing va nol energiyani tekşiring (Yöriqnoma 4.2-band).'
+            : 'Правило ТБ: перед любыми работами отключите питание, установите замок LOTO и проверьте нулевую энергию (Инструкция п. 4.2).',
+      });
     } finally {
-      setIsTyping(false);
+      setTypingByMode((prev) => ({ ...prev, [targetMode]: false }));
+      window.requestAnimationFrame(() => inputRef.current?.focus());
     }
   };
 
@@ -759,17 +873,18 @@ export function TelegramBotModule({
 
     const cardNum = nextCardNum;
     setNextCardNum((n) => n + 1);
+    const dyn = targetMsg?.escalationCard?.dynamicCard;
     const tpl = c.escalationNewCard;
 
     const newCard: KnowledgeCard = {
       id: `kc_esc_${cardNum}_${Date.now()}`,
       number: cardNum,
-      title: tpl.title,
+      title: dyn?.cardTitle || tpl.title,
       equipment: tpl.equipment,
       lotoCode: tpl.lotoCode,
       author: lang === 'uz' ? 'Rustam aka (Jonli javob)' : 'Рустам ака (Живой ответ)',
-      citation: tpl.citation,
-      steps: [...tpl.steps],
+      citation: dyn?.citation || tpl.citation,
+      steps: dyn?.steps && dyn.steps.length > 0 ? dyn.steps : [...tpl.steps],
       ppe: [...tpl.ppe],
       isNew: true,
     };
@@ -1046,22 +1161,28 @@ export function TelegramBotModule({
                         </div>
                       )}
 
-                      {/* Mode 3: Emergency Drill Gemini Grade */}
+                      {/* Mode 3: Emergency Drill Gemini Grade (Töğri / Xato + X/3) */}
                       {msg.emergencyGrade && (
                         <div className="mt-2.5 rounded-xl bg-slate-50 dark:bg-[#0E1621] border border-slate-200 dark:border-slate-700 p-2.5 space-y-2 text-[11px]">
-                          <div className="flex items-center justify-between gap-2">
-                            <span
-                              className={`font-mono font-extrabold text-xs px-2 py-0.5 rounded-md ${
-                                msg.emergencyGrade.score === 3
-                                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`font-mono font-extrabold text-[11px] px-2 py-0.5 rounded-md ${
+                                  msg.emergencyGrade.score === 3
+                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                    : msg.emergencyGrade.score === 2
+                                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                    : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                }`}
+                              >
+                                {msg.emergencyGrade.score === 3
+                                  ? c.verdictCorrect
                                   : msg.emergencyGrade.score === 2
-                                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                                  : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                              }`}
-                            >
-                              {msg.emergencyGrade.score}/{msg.emergencyGrade.maxScore}{' '}
-                              {c.gradeCorrectLabel}
-                            </span>
+                                  ? c.verdictPartial
+                                  : c.verdictWrong}{' '}
+                                · {msg.emergencyGrade.score}/{msg.emergencyGrade.maxScore}
+                              </span>
+                            </div>
                             <span className="font-mono text-[10px] text-[#2AABEE]">
                               {msg.emergencyGrade.citation}
                             </span>
@@ -1149,80 +1270,100 @@ export function TelegramBotModule({
               })}
 
               {isTyping && (
-                <div className="flex items-start">
-                  <div className="rounded-2xl rounded-bl-sm px-3.5 py-2 bg-white dark:bg-[#182533] text-slate-500 dark:text-slate-300 text-xs inline-flex items-center gap-2 shadow-xs">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2AABEE]" />
-                    <span>{c.typing}</span>
+                <div className="flex items-start" role="status" aria-live="polite">
+                  <div className="rounded-2xl rounded-bl-sm px-3.5 py-2.5 bg-white dark:bg-[#182533] text-slate-600 dark:text-slate-300 text-xs inline-flex items-center gap-2 shadow-xs">
+                    <span className="inline-flex items-center gap-1" aria-hidden="true">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#2AABEE] animate-bounce [animation-delay:0ms]" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#2AABEE] animate-bounce [animation-delay:150ms]" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#2AABEE] animate-bounce [animation-delay:300ms]" />
+                    </span>
+                    <span className="text-[11px] font-medium">{c.typing}</span>
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Quick Preset Chips for 1-Click Live Pitch Testing */}
-            <div className="px-2.5 py-2 bg-white/80 dark:bg-[#131C26] border-t border-slate-200 dark:border-slate-800/80 flex flex-col gap-1.5">
-              {activeModeMeta.presets.map((preset, idx) => (
+            {/* Quick Clickable Prompt Chips Right Above Input */}
+            <div className="px-2.5 py-2 bg-white/90 dark:bg-[#131C26] border-t border-slate-200 dark:border-slate-800/80 flex items-center gap-1.5 overflow-x-auto">
+              {c.quickChips.map((chip) => (
                 <button
-                  key={idx}
+                  key={chip.label}
                   type="button"
-                  disabled={isTyping}
                   onClick={() =>
-                    handleSend(preset.text, {
-                      isVoice: preset.isVoice,
-                      duration: 'duration' in preset ? preset.duration : undefined,
+                    handleSend(chip.text, {
+                      isVoice: chip.isVoice,
+                      duration: 'duration' in chip ? chip.duration : undefined,
+                      forceMode: chip.targetMode,
                     })
                   }
-                  className="w-full text-left px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-[#1B2735] hover:bg-[#2AABEE]/15 border border-slate-200 dark:border-slate-700/80 hover:border-[#2AABEE]/50 text-[11px] text-slate-700 dark:text-slate-200 flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+                  className="px-2.5 py-1.5 rounded-full bg-slate-100 dark:bg-[#1B2735] hover:bg-[#2AABEE] border border-slate-200 dark:border-slate-700/80 hover:border-[#2AABEE] text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:text-white whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                 >
-                  {preset.isVoice ? (
-                    <Mic className="w-3.5 h-3.5 text-[#2AABEE] shrink-0" />
-                  ) : (
-                    <Send className="w-3 h-3 text-[#2AABEE] shrink-0" />
-                  )}
-                  <span className="truncate">{preset.text}</span>
+                  {chip.label}
                 </button>
               ))}
+              {mode === 'escalation' && (
+                <button
+                  type="button"
+                  onClick={() => handleSend(activeModeMeta.presets[0].text)}
+                  className="px-2.5 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500 border border-amber-500/40 text-[11px] font-medium text-amber-800 dark:text-amber-300 hover:text-slate-950 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                >
+                  {activeModeMeta.presets[0].text}
+                </button>
+              )}
             </div>
 
-            {/* Authentic Telegram Composer Bar */}
+            {/* Authentic Telegram Composer Bar (Never Freezes, Enter + Button Send) */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                handleSend();
+                void handleSend();
               }}
               className="px-2.5 py-2 bg-white dark:bg-[#17212B] border-t border-slate-200 dark:border-slate-800 flex items-center gap-2"
             >
               <button
                 type="button"
-                disabled={isTyping}
                 onClick={() => {
                   const firstPreset = activeModeMeta.presets[0];
                   if (firstPreset) {
-                    handleSend(firstPreset.text, {
+                    void handleSend(firstPreset.text, {
                       isVoice: firstPreset.isVoice,
                       duration: 'duration' in firstPreset ? firstPreset.duration : undefined,
                     });
                   }
                 }}
                 aria-label={c.voiceAria}
-                className="p-2 rounded-full text-slate-500 dark:text-slate-400 hover:text-[#2AABEE] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0 disabled:opacity-40"
+                title={c.voiceAria}
+                className="p-2 rounded-full text-slate-500 dark:text-slate-400 hover:text-[#2AABEE] hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
               >
                 <Mic className="w-4 h-4" />
               </button>
               <input
+                ref={inputRef}
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                disabled={isTyping}
-                placeholder={activeModeMeta.placeholder}
-                className="flex-1 bg-transparent text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none py-1.5"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleSend();
+                  }
+                }}
+                placeholder={c.inputPlaceholder}
+                aria-label={c.inputPlaceholder}
+                autoComplete="off"
+                className="flex-1 min-w-0 bg-slate-100/80 dark:bg-[#0E1621] rounded-full px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 border border-slate-200 dark:border-slate-800 focus:outline-none focus:border-[#2AABEE]"
               />
               <button
                 type="submit"
                 disabled={!input.trim() || isTyping}
                 aria-label={c.sendAria}
-                className="h-8 w-8 rounded-full bg-[#2AABEE] hover:bg-[#229ED9] disabled:opacity-40 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                className="h-9 w-9 rounded-full bg-[#2AABEE] hover:bg-[#229ED9] disabled:opacity-40 text-white flex items-center justify-center transition-colors cursor-pointer shrink-0 shadow-xs"
               >
-                <Send className="w-3.5 h-3.5" />
+                {isTyping ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Send className="w-4 h-4" />
+                )}
               </button>
             </form>
           </div>
