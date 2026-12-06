@@ -116,6 +116,20 @@
   animation: slow-gear-spin 2.4s linear infinite;
 }
 
+@keyframes voice-wave-bar {
+  0%, 100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.voice-bar {
+  transform-origin: center;
+  animation: voice-wave-bar 0.85s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

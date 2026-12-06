@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  Mic,
   RotateCcw,
-  Send,
   Upload,
   Volume2,
   VolumeX,
@@ -44,7 +44,7 @@ const HOME_COPY = {
     mute: 'Ovozni öçiriş',
     uploadMp4: 'Lokal .mp4 yuklaş',
     useDrive: 'Google Drive orqali köriş',
-    telegramCta: 'Telegram Botni Sinab Köriş',
+    panelCta: 'Master & İşçi Paneli (Ovozli AI)',
     driveTitle: 'Xavfsiz Ustoz demo videosi',
     stepsAria: 'Uç bosqiçli işlaş jarayoni',
     steps: [
@@ -111,7 +111,7 @@ const HOME_COPY = {
     mute: 'Выключить звук',
     uploadMp4: 'Загрузить локальный .mp4',
     useDrive: 'Открыть через Google Drive',
-    telegramCta: 'Попробовать Telegram Bot',
+    panelCta: 'Панель Мастер & Рабочий (AI)',
     driveTitle: 'Демо-видео Xavfsiz Ustoz',
     stepsAria: 'Три этапа работы платформы',
     steps: [
@@ -321,16 +321,16 @@ export function HomeModule({
             )}
           </div>
 
-          {/* Video Action Bar: Telegram Bot CTA + Discreet Local MP4 Fallback */}
+          {/* Video Action Bar: Master & Worker Voice AI CTA + Discreet Local MP4 Fallback */}
           <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-xs">
             <button
               type="button"
-              onClick={() => onNavigate('telegram')}
-              aria-label={c.telegramCta}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2AABEE]/12 hover:bg-[#2AABEE] text-[#177EB4] dark:text-sky-300 hover:text-white border border-[#2AABEE]/35 hover:border-[#2AABEE] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+              onClick={() => onNavigate('panel')}
+              aria-label={c.panelCta}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/12 hover:bg-emerald-500 text-emerald-700 dark:text-emerald-300 hover:text-slate-950 border border-emerald-500/35 hover:border-emerald-500 font-semibold transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Send className="w-3.5 h-3.5 shrink-0" />
-              <span>{c.telegramCta}</span>
+              <Mic className="w-3.5 h-3.5 shrink-0" />
+              <span>{c.panelCta}</span>
             </button>
 
             <div className="flex items-center gap-3 text-slate-500 dark:text-slate-400">

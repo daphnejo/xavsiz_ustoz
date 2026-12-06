@@ -26,7 +26,7 @@ export const UI_TEXT: Record<Lang, {
     normalization: string;
     enterprise: string;
     simulator: string;
-    telegram: string;
+    panel: string;
   };
   catalog: {
     title: string;
@@ -219,7 +219,7 @@ export const UI_TEXT: Record<Lang, {
       normalization: 'Inventar Normalizatsiya',
       enterprise: 'Korxona Moslaş',
       simulator: '3D Xavfsiz Ustoz',
-      telegram: 'Telegram Bot',
+      panel: 'Master & İşçi Paneli',
     },
     catalog: {
       title: 'Uskuna Atlasi',
@@ -412,7 +412,7 @@ export const UI_TEXT: Record<Lang, {
       normalization: 'Нормализация',
       enterprise: 'Подбор для цехов',
       simulator: '3D Наставник ТБ',
-      telegram: 'Telegram Bot',
+      panel: 'Панель Мастер & Рабочий',
     },
     catalog: {
       title: 'Атлас оборудования',

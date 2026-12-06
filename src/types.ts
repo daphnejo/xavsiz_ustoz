@@ -1,6 +1,6 @@
 export type Lang = 'uz' | 'ru';
 
-export type ModuleId = 'home' | 'catalog' | 'normalization' | 'enterprise' | 'simulator' | 'telegram';
+export type ModuleId = 'home' | 'catalog' | 'normalization' | 'enterprise' | 'simulator' | 'panel';
 
 export type Severity = 'critical' | 'high' | 'medium';
 

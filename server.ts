@@ -538,6 +538,129 @@ async function startServer() {
         return;
       }
 
+      if (action === 'worker_tutor') {
+        const question =
+          typeof req.body?.question === 'string' ? req.body.question.trim() : '';
+        const cards: unknown[] = Array.isArray(req.body?.cards) ? req.body.cards : [];
+        if (!question || question.length > 1500) {
+          res.status(400).json({ error: 'Invalid question.' });
+          return;
+        }
+        const kbText = cards
+          .slice(0, 12)
+          .map((c) => {
+            const item = c as {
+              number?: number;
+              title?: string;
+              lotoCode?: string;
+              citation?: string;
+              steps?: string[];
+            };
+            return `Card #${item.number ?? '?'} (${item.lotoCode ?? 'LOTO'}): ${item.title ?? ''} | Steps: ${(item.steps ?? []).join(' ; ')} | Source: ${item.citation ?? ''}`;
+          })
+          .join('\n');
+
+        const response = await ai.models.generateContent({
+          model: GEMINI_MODEL,
+          contents: `Knowledge Base cards created by Master Rustam aka:\n${kbText}\n\n${historyBlock ? `Recent conversation:\n${historyBlock}\n\n` : ''}Worker Sardor asks:\n"${question}"`,
+          config: {
+            systemInstruction:
+              'You are Xavfsiz Ustoz, a voice-first AI industrial safety tutor for worker Sardor at NGMK GMZ-2 (Workshop 3). ' +
+              'Answer step-by-step grounded strictly in Master Rustam aka’s Knowledge Base cards above and LOTO safety standards. ' +
+              'Provide a crisp spokenSummary (1-2 natural sentences ideal for SpeechSynthesis TTS), 3-4 concise action steps, an exact citation, and a 1-question multiple-choice safety mini-quiz (3 short options, correctIndex 0..2, 1-sentence explanation) to test Sardor and raise his safety rating. ' +
+              langRule(lang),
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                intro: { type: Type.STRING },
+                spokenSummary: { type: Type.STRING },
+                steps: { type: Type.ARRAY, items: { type: Type.STRING } },
+                citation: { type: Type.STRING },
+                quiz: {
+                  type: Type.OBJECT,
+                  properties: {
+                    question: { type: Type.STRING },
+                    options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                    correctIndex: { type: Type.INTEGER },
+                    explanation: { type: Type.STRING },
+                  },
+                  required: ['question', 'options', 'correctIndex', 'explanation'],
+                },
+              },
+              required: ['intro', 'spokenSummary', 'steps', 'citation', 'quiz'],
+            },
+          },
+        });
+
+        const parsed = JSON.parse((response.text ?? '{}').trim());
+        const qOptions = Array.isArray(parsed.quiz?.options)
+          ? parsed.quiz.options.map(String).slice(0, 3)
+          : [];
+        const rawIdx = Number(parsed.quiz?.correctIndex);
+        const correctIndex =
+          Number.isFinite(rawIdx) && rawIdx >= 0 && rawIdx < qOptions.length ? Math.round(rawIdx) : 0;
+
+        res.json({
+          intro: String(parsed.intro || ''),
+          spokenSummary: String(parsed.spokenSummary || parsed.intro || ''),
+          steps: Array.isArray(parsed.steps) ? parsed.steps.map(String).slice(0, 5) : [],
+          citation: String(parsed.citation || 'Rustam aka · LOTO'),
+          quiz:
+            qOptions.length === 3
+              ? {
+                  question: String(parsed.quiz.question || ''),
+                  options: qOptions,
+                  correctIndex,
+                  explanation: String(parsed.quiz.explanation || ''),
+                }
+              : undefined,
+        });
+        return;
+      }
+
+      if (action === 'peer_master') {
+        const message =
+          typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+        if (!message || message.length > 1500) {
+          res.status(400).json({ error: 'Invalid message.' });
+          return;
+        }
+
+        const response = await ai.models.generateContent({
+          model: GEMINI_MODEL,
+          contents: `${historyBlock ? `Recent Masters Council chat:\n${historyBlock}\n\n` : ''}Rustam aka (3-sex katta ustasi) posted:\n"${message}"`,
+          config: {
+            systemInstruction:
+              'You are a peer shift master at NGMK GMZ-2 replying in the "Masterlar Kengaşi" internal chat to Rustam aka (Workshop 3). ' +
+              'Pick either "Alişer usta" (1-sex · Maydalaş) or "Dilşod usta" (2-sex · Boyitiş) — or Russian equivalents when lang=ru — and write a concise, practical 1-3 sentence reply sharing relevant field experience, maintenance/LOTO coordination, or preventive advice. ' +
+              langRule(lang),
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                senderName: { type: Type.STRING },
+                workshopLabel: { type: Type.STRING },
+                reply: { type: Type.STRING },
+              },
+              required: ['senderName', 'workshopLabel', 'reply'],
+            },
+          },
+        });
+
+        const parsed = JSON.parse((response.text ?? '{}').trim());
+        res.json({
+          senderName: String(
+            parsed.senderName || (lang === 'ru' ? 'Алишер уста' : 'Alişer usta')
+          ),
+          workshopLabel: String(
+            parsed.workshopLabel || (lang === 'ru' ? '1-й цех' : '1-sex')
+          ),
+          reply: String(parsed.reply || ''),
+        });
+        return;
+      }
+
       res.status(400).json({ error: 'Unknown telegram action.' });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Gemini telegram error';

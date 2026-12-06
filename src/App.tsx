@@ -7,7 +7,7 @@ import { HomeModule } from './components/HomeModule';
 import { NormalizationModule } from './components/NormalizationModule';
 import { SimulatorModule } from './components/SimulatorModule';
 import { SplashScreen } from './components/SplashScreen';
-import { TelegramBotModule } from './components/TelegramBotModule';
+import { MasterWorkerPanel } from './components/MasterWorkerPanel';
 import { UI_TEXT } from './data/i18n';
 import {
   INITIAL_AUDIT_LOGS,
@@ -423,7 +423,7 @@ Standartlar: ISO 12100, NGMK TB-100.`;
     { id: 'normalization', label: t.nav.normalization },
     { id: 'enterprise', label: t.nav.enterprise },
     { id: 'simulator', label: t.nav.simulator },
-    { id: 'telegram', label: t.nav.telegram },
+    { id: 'panel', label: t.nav.panel },
   ];
 
   return (
@@ -655,37 +655,52 @@ Standartlar: ISO 12100, NGMK TB-100.`;
           />
         )}
 
-        {activeModule === 'telegram' && (
-          <TelegramBotModule
+        {activeModule === 'panel' && (
+          <MasterWorkerPanel
             lang={lang}
-            onCardConfirmed={(cardNumber, title) => {
+            onCardAdded={(cardNumber, title) => {
               appendLog(
-                'telegram',
-                { uz: 'Telegram: kartoçka tasdiqlandi', ru: 'Telegram: карточка подтверждена' },
+                'panel',
+                { uz: 'Master: yangi kartoçka', ru: 'Мастер: новая карточка' },
                 `#${cardNumber} · ${title}`,
                 'emerald',
-                'Rustam aka (Bot)'
+                'Rustam aka (3-sex)'
               );
               showToast(
                 lang === 'uz'
-                  ? `Kartoçka #${cardNumber} bilimlar bazasiga qöşildi`
-                  : `Карточка #${cardNumber} добавлена в базу знаний`,
+                  ? `Kartoçka #${cardNumber} yaratildi va İşçi Paneliga qöşildi`
+                  : `Карточка #${cardNumber} создана и добавлена рабочим`,
                 'emerald'
               );
             }}
-            onEmergencyGraded={(score, maxScore) => {
-              const delta = score === 3 ? 6 : score === 2 ? 2 : -8;
+            onWorkerScoreChanged={(scoreDelta, isCorrect, detail) => {
               const firstWorker = workers[0];
               if (firstWorker) {
                 handleEvaluateWorker(
                   firstWorker.id,
                   'eq_belt_conveyor',
-                  delta,
-                  score >= 2,
-                  `Telegram Bot avariya: ${score}/${maxScore}`
+                  scoreDelta,
+                  isCorrect,
+                  detail
                 );
               }
             }}
+            onTrainingAssigned={(workerName) => {
+              appendLog(
+                'panel',
+                { uz: 'Trening yuborildi', ru: 'Назначен тренинг' },
+                `${workerName} · LOTO 3-sex`,
+                'amber',
+                'Rustam aka (3-sex)'
+              );
+              showToast(
+                lang === 'uz'
+                  ? `${workerName} uçun trening 3-Sex guruhiga yuborildi`
+                  : `Тренинг для ${workerName} отправлен в группу 3-го цеха`,
+                'amber'
+              );
+            }}
+            onOpenSimulator={handleOpenMachineInSimulator}
           />
         )}
       </main>
